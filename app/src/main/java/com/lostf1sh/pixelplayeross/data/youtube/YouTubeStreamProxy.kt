@@ -100,10 +100,19 @@ class YouTubeStreamProxy @Inject constructor(
         val candidates = runCatching { innerTube.search("${song.title} ${song.artistText}").songs }.getOrDefault(emptyList())
         val alternative = candidates
             .filter { it.videoId != id && recentRejections(it.videoId) == 0 }
-            .firstOrNull { song.durationMs <= 0 || it.durationMs <= 0 || kotlin.math.abs(it.durationMs - song.durationMs) < 8_000 }
+            .firstOrNull {
+                sameTitle(it.title, song.title) && song.durationMs > 0 && it.durationMs > 0 &&
+                    kotlin.math.abs(it.durationMs - song.durationMs) < 8_000
+            }
             ?: return null
         diag("Using another upload ${alternative.videoId} for $id (${song.title})")
         return resolveWithFallback(alternative.videoId, backupFirst = false)
+    }
+
+    private fun sameTitle(a: String, b: String): Boolean {
+        fun norm(t: String) = t.lowercase().substringBefore(" (").substringBefore(" [").filter(Char::isLetterOrDigit)
+        val x = norm(a); val y = norm(b)
+        return x.isNotEmpty() && y.isNotEmpty() && (x.contains(y) || y.contains(x))
     }
 
     private suspend fun resolveWithFallback(id: String, backupFirst: Boolean): String? = coroutineScope {

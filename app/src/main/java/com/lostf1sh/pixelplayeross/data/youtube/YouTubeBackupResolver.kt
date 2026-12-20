@@ -84,6 +84,12 @@ class YouTubeBackupResolver @Inject constructor(private val okHttpClient: OkHttp
         }
         val status = body["playabilityStatus"]?.jsonObject?.get("status")?.jsonPrimitive?.contentOrNull
         if (status != "OK") return null
+        // YouTube sometimes answers with a different video (a stand-in for distrusted clients).
+        val returnedId = body["videoDetails"]?.jsonObject?.get("videoId")?.jsonPrimitive?.contentOrNull
+        if (returnedId != videoId) {
+            android.util.Log.e(TAG, "${client.name} returned $returnedId instead of $videoId")
+            return null
+        }
         return body["streamingData"]?.jsonObject?.get("adaptiveFormats")?.jsonArray
             ?.map { it.jsonObject }
             ?.filter { format ->

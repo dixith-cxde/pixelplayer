@@ -25,6 +25,15 @@ class YouTubeAudioCache @Inject constructor(
 ) {
     private val dir = File(context.noBackupFilesDir, "youtube_audio").apply { mkdirs() }
 
+    init {
+        // Older builds could save a stand-in video's audio under the requested id; drop those once.
+        val marker = File(context.noBackupFilesDir, "youtube_audio.version")
+        if (marker.takeIf { it.exists() }?.readText()?.trim() != CACHE_VERSION) {
+            dir.listFiles()?.forEach { it.delete() }
+            runCatching { marker.writeText(CACHE_VERSION) }
+        }
+    }
+
     fun cachedFile(videoId: String): File? = dir.listFiles()
         ?.firstOrNull { it.name.startsWith("$videoId.") && !it.name.endsWith(PART_SUFFIX) && it.length() > 0 }
         ?.also { it.setLastModified(System.currentTimeMillis()) }
@@ -104,6 +113,7 @@ class YouTubeAudioCache @Inject constructor(
     }
 
     private companion object {
+        const val CACHE_VERSION = "2"
         const val MAX_BYTES = 2L * 1024 * 1024 * 1024
         const val PART_SUFFIX = ".part"
         const val DAY_MS = 24.0 * 60 * 60 * 1000

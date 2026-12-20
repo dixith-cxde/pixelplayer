@@ -65,6 +65,12 @@ class YouTubeStreamResolver @Inject constructor(private val okHttpClient: OkHttp
         )
         val status = response.getObject("playabilityStatus").getString("status")
         if (status != "OK") return null
+        // YouTube sometimes answers with a different video (a stand-in for distrusted clients).
+        val returnedId = response.getObject("videoDetails").getString("videoId")
+        if (returnedId != videoId) {
+            android.util.Log.e("YouTubeStreamResolver", "visionOS returned $returnedId instead of $videoId")
+            return null
+        }
         val formats = response.getObject("streamingData").getArray("adaptiveFormats")
         val best = (0 until formats.size)
             .map { formats.getObject(it) }
@@ -80,6 +86,10 @@ class YouTubeStreamResolver @Inject constructor(private val okHttpClient: OkHttp
 
     private fun resolveViaStreamInfo(videoId: String): String? {
         val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
+        if (info.id != videoId) {
+            android.util.Log.e("YouTubeStreamResolver", "NewPipe returned ${info.id} instead of $videoId")
+            return null
+        }
         return info.audioStreams
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .maxWithOrNull(
