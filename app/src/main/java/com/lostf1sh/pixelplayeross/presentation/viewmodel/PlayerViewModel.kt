@@ -328,6 +328,14 @@ class PlayerViewModel @Inject constructor(
         )
 
     val stablePlayerState: StateFlow<StablePlayerState> = playbackStateHolder.stablePlayerState
+
+    /** Radio-style autoplay of similar songs from YouTube Music when the queue runs low. Saved; on by default. */
+    val youTubeAutoplayEnabled: StateFlow<Boolean> = userPreferencesRepository.youTubeAutoplayFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setYouTubeAutoplay(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setYouTubeAutoplay(enabled) }
+    }
     val albumArtPaletteStyle: StateFlow<AlbumArtPaletteStyle> = themePreferencesRepository
         .albumArtPaletteStyleFlow
         .stateIn(

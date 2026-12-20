@@ -440,6 +440,12 @@ fun EmbeddedQueuePane(
                 },
                 onClose = onClose
             )
+            val autoplayEnabled by playerViewModel.youTubeAutoplayEnabled.collectAsStateWithLifecycle()
+            com.lostf1sh.pixelplayeross.presentation.components.QueueAutoplayRow(
+                enabled = autoplayEnabled,
+                onEnabledChange = playerViewModel::setYouTubeAutoplay,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+            )
 
             if (displaySongCount == 0) {
                 Box(

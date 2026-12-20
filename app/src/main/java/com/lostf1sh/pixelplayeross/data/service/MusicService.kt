@@ -207,6 +207,8 @@ class MusicService : MediaSessionService() {
     @Inject
     lateinit var youTubeStreamProxy: com.lostf1sh.pixelplayeross.data.youtube.YouTubeStreamProxy
     @Inject
+    lateinit var youTubeAutoplay: com.lostf1sh.pixelplayeross.data.youtube.YouTubeAutoplay
+    @Inject
     lateinit var listeningStatsTracker: ListeningStatsTracker
     @Inject
     lateinit var sleepTimerSession: SleepTimerSession
@@ -262,6 +264,9 @@ class MusicService : MediaSessionService() {
     private var temporaryForegroundNotificationVisible = false
 
     companion object {
+        private const val AUTOPLAY_SETTLE_MS = 2_500L
+        private const val AUTOPLAY_LOW_WATER = 3
+        private const val AUTOPLAY_SINGLE_SONG_WAIT_MS = 4_000L
         private const val TAG = "MusicService_PixelPlayer"
         const val NOTIFICATION_ID = 101
         const val ACTION_SLEEP_TIMER_EXPIRED = "com.pixel.player.ACTION_SLEEP_TIMER_EXPIRED"
@@ -460,6 +465,13 @@ class MusicService : MediaSessionService() {
         serviceScope.launch {
             engine.activeAudioSessionId.collect { sessionId ->
                 externalAudioEffectSession.open(sessionId)
+            }
+        }
+
+        serviceScope.launch {
+            userPreferencesRepository.youTubeAutoplayFlow.collect { enabled ->
+                youTubeAutoplayEnabled = enabled
+                if (enabled) scheduleAutoplayCheck(delayMs = 0L) else autoplayJob?.cancel()
             }
         }
 
@@ -1155,6 +1167,7 @@ class MusicService : MediaSessionService() {
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                 playbackSnapshotItemCache.invalidate()
                 prefetchNeighbouringYouTubeAudio()
+                scheduleAutoplayCheck()
             }
             requestWidgetFullUpdate(force = true)
             schedulePlaybackSnapshotPersist(immediate = timeline.isEmpty)
@@ -1214,6 +1227,7 @@ class MusicService : MediaSessionService() {
             syncLocalListeningStatsFromPlayer(mediaSession?.player ?: engine.masterPlayer, forceNewSession = true)
             mediaItem?.let(youTubeListenStore::recordIfYouTube)
             prefetchNeighbouringYouTubeAudio()
+            scheduleAutoplayCheck()
             if (isNavidromeMediaItem(mediaItem)) {
                 reportNavidromePlayback("starting")
                 if (engine.masterPlayer.isPlaying) {
@@ -1256,6 +1270,7 @@ class MusicService : MediaSessionService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             sleepTimerController.onRepeatModeChanged(repeatMode)
+            scheduleAutoplayCheck()
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
@@ -2577,6 +2592,65 @@ class MusicService : MediaSessionService() {
             }
         }
         return future
+    }
+
+    @Volatile
+    private var youTubeAutoplayEnabled = true
+    private var autoplayJob: Job? = null
+    /** Seed of the last batch that found nothing, so an offline or unmatched song isn't retried in a loop. */
+    private var autoplayEmptySeed: String? = null
+
+    /**
+     * Radio-style autoplay: when 3 or fewer songs are left after the current one, adds about 20
+     * songs similar to the one playing (YouTube Music radio). Waits a moment first, so a queue
+     * that is still being built (play, then the rest of the list) or edited isn't topped up early.
+     */
+    private fun scheduleAutoplayCheck(delayMs: Long = AUTOPLAY_SETTLE_MS) {
+        if (!youTubeAutoplayEnabled) return
+        if (autoplayJob?.isActive == true && delayMs > 0L) return
+        autoplayJob?.cancel()
+        autoplayJob = serviceScope.launch {
+            delay(delayMs)
+            extendQueueWithRelatedSongs()
+        }
+    }
+
+    private suspend fun extendQueueWithRelatedSongs() {
+        if (!youTubeAutoplayEnabled) return
+        val player = mediaSession?.player ?: engine.masterPlayer
+        val count = player.mediaItemCount
+        val current = player.currentMediaItemIndex
+        if (count == 0 || current < 0) return
+        // A one-song queue may be a list whose other songs are still being attached; give it time.
+        if (count == 1) {
+            delay(AUTOPLAY_SINGLE_SONG_WAIT_MS)
+            if (player.mediaItemCount != 1) return
+        }
+        if (player.repeatMode == Player.REPEAT_MODE_ALL) return
+        if (count - 1 - current > AUTOPLAY_LOW_WATER) return
+        val item = player.currentMediaItem ?: return
+        val seedVideoId = com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseMediaId(item.mediaId)
+            ?: com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseId(item.localConfiguration?.uri?.toString())
+        val title = item.mediaMetadata.title?.toString()
+        val artist = item.mediaMetadata.artist?.toString()
+        val seedKey = seedVideoId ?: "$title|$artist"
+        if (seedKey == autoplayEmptySeed) return
+        val queued = (0 until count).mapNotNullTo(HashSet()) { index ->
+            com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseMediaId(player.getMediaItemAt(index).mediaId)
+        }
+        val songs = youTubeAutoplay.related(seedVideoId, title, artist, queued)
+        if (songs.isEmpty()) {
+            autoplayEmptySeed = seedKey
+            return
+        }
+        autoplayEmptySeed = null
+        // The queue may have changed while the request ran; still append at its end.
+        val target = mediaSession?.player ?: engine.masterPlayer
+        if (target.mediaItemCount == 0 || !youTubeAutoplayEnabled) return
+        // A new queue was started while the request ran: these songs belong to the old one.
+        if ((0 until target.mediaItemCount).none { target.getMediaItemAt(it).mediaId == item.mediaId }) return
+        target.addMediaItems(songs.map { MediaItemBuilder.build(it) })
+        Timber.tag(TAG).d("Autoplay added ${songs.size} related songs")
     }
 
     /** Next 4 and previous 2 YouTube songs in the queue go into the audio cache in the background. */

@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
@@ -734,7 +735,10 @@ fun QueueBottomSheet(
                     .asPaddingValues()
                     .calculateTopPadding() + 10.dp
 
+                val autoplayEnabled by viewModel.youTubeAutoplayEnabled.collectAsStateWithLifecycle()
                 QueueHeaderSection(
+                    autoplayEnabled = autoplayEnabled,
+                    onAutoplayChange = viewModel::setYouTubeAutoplay,
                     isPlaying = isPlaying,
                     queueSourceName = currentQueueSourceName,
                     queueCount = displaySongCount,
@@ -1257,6 +1261,8 @@ internal fun QueueToolbarMenuButton(
 
 @Composable
 private fun QueueHeaderSection(
+    autoplayEnabled: Boolean,
+    onAutoplayChange: (Boolean) -> Unit,
     isPlaying: Boolean,
     queueSourceName: String,
     queueCount: Int,
@@ -1296,6 +1302,55 @@ private fun QueueHeaderSection(
                 queueCount = queueCount,
                 modifier = Modifier.fillMaxWidth(),
                 onLocateCurrentSong = onLocateCurrentSong
+            )
+            QueueAutoplayRow(
+                enabled = autoplayEnabled,
+                onEnabledChange = onAutoplayChange,
+            )
+        }
+    }
+}
+
+/** Autoplay switch: keeps the queue going with similar songs from YouTube Music, radio style. */
+@Composable
+internal fun QueueAutoplayRow(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = { onEnabledChange(!enabled) },
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = if (enabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = androidx.compose.material.icons.Icons.Rounded.AllInclusive,
+                contentDescription = null,
+                tint = if (enabled) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.queue_autoplay_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.queue_autoplay_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
             )
         }
     }

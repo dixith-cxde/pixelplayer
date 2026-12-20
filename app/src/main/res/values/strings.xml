@@ -327,4 +327,6 @@
     <string name="youtube_retry">Retry</string>
     <string name="youtube_no_results">No results on YouTube</string>
     <string name="youtube_load_failed">Couldn\'t reach YouTube</string>
+    <string name="queue_autoplay_title">Autoplay</string>
+    <string name="queue_autoplay_subtitle">Keeps playing similar songs from YouTube Music</string>
 </resources>
