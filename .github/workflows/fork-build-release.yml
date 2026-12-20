@@ -1,0 +1,116 @@
+name: Fork build and release
+
+# Every push builds a signed APK (kept as a workflow artifact for 14 days).
+# A head commit whose message contains [release] or [release-major] also publishes a
+# GitHub Release. Version rules: .github/scripts/fork-version.sh.
+
+on:
+  push:
+    branches: [master, main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # The upstream repository has its own release workflow.
+    if: github.repository != 'PixelPlayerHQ/PixelPlayer'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: version
+        run: |
+          bash .github/scripts/fork-version.sh | tee -a "$GITHUB_OUTPUT"
+
+      - name: Skip if this version is already released
+        id: guard
+        if: steps.version.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          if git show-ref --quiet --verify "refs/tags/v$VERSION"; then
+            echo "v$VERSION already exists; building without publishing."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6.2.0
+
+      - name: Set up the signing key
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$RELEASE_KEYSTORE_B64" || -z "$RELEASE_STORE_PASSWORD" || -z "$RELEASE_KEY_ALIAS" || -z "$RELEASE_KEY_PASSWORD" ]]; then
+            echo "::error::Add the RELEASE_KEYSTORE_B64, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD repository secrets."
+            exit 1
+          fi
+          echo "$RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$RELEASE_STORE_PASSWORD"
+            echo "keyAlias=$RELEASE_KEY_ALIAS"
+            echo "keyPassword=$RELEASE_KEY_PASSWORD"
+          } > keystore.properties
+
+      - name: Build the release APK
+        run: >
+          ./gradlew :app:assembleRelease
+          -Ppixelplayer.enableAbiSplits=true
+          -PAPP_VERSION_NAME=${{ steps.version.outputs.name }}
+          -PAPP_VERSION_CODE=${{ steps.version.outputs.code }}
+          -PSOURCE_REPO=${{ github.repository }}
+
+      - name: Collect the APKs
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          # Names follow PixelPlayer-<version>-<code>-<abi>.apk, which the in-app updater expects.
+          mkdir -p out
+          for abi in arm64-v8a armeabi-v7a; do
+            apk="app/build/outputs/apk/release/app-$abi-release.apk"
+            [[ -f "$apk" ]] || { echo "::error::Missing $apk"; ls -R app/build/outputs/apk; exit 1; }
+            cp "$apk" "out/PixelPlayer-$VERSION-$CODE-$abi.apk"
+          done
+          rm -f keystore.properties "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PixelPlayer-${{ steps.version.outputs.name }}
+          path: out/*.apk
+          retention-days: 14
+
+      - name: Publish the release
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          gh release create "v$VERSION" out/*.apk --target "$GITHUB_SHA" \
+            --title "PixelPlayer $VERSION" --generate-notes --latest
