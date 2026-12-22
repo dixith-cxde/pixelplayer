@@ -55,6 +55,7 @@ class RecapViewModelTest {
     private var events: List<PlaybackEvent> = emptyList()
 
     private val playbackStatsRepository = mockk<PlaybackStatsRepository> {
+        coEvery { loadPlayedSongIds() } answers { events.mapTo(HashSet()) { it.songId } }
         coEvery { loadRecap(any(), any(), any()) } coAnswers {
             recapBuilder.buildRecapFromEvents(
                 year = firstArg(),
@@ -212,6 +213,7 @@ class RecapViewModelTest {
         artistImageRepository = artistImageRepository,
         youTubeSongCatalog = mockk(relaxed = true),
         youTubeListenStore = mockk(relaxed = true),
+        albumLookup = mockk { coEvery { fillMissingAlbums(any(), any()) } answers { firstArg() } },
         dispatchers = dispatchers
     )
 

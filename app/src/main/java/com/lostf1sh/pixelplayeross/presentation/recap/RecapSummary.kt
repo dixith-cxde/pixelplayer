@@ -95,8 +95,8 @@ internal fun RecapSummarySlide(
             Button(
                 onClick = { actions.onShare(cardLayer) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.content,
-                    contentColor = palette.background
+                    containerColor = palette.accent,
+                    contentColor = palette.onAccent
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -238,7 +238,49 @@ private fun RecapSummaryCard(slide: RecapSlide.Summary, palette: RecapPalette) {
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        slide.taste?.let { taste ->
+        slide.persona?.let { persona ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ink)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RecapPersonaEmblem(
+                    persona = persona,
+                    shapeColor = palette.accent,
+                    coreColor = ink,
+                    orbitColor = palette.accent,
+                    active = false,
+                    modifier = Modifier.size(52.dp)
+                )
+                Spacer(Modifier.size(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.recap_summary_persona),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent.copy(alpha = 0.8f),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = recapPersonaName(persona),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = rememberRecapFlexFont(weight = 860, width = 110f),
+                        color = palette.accent,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.recap_persona_number, persona.number, RecapPersona.TYPE_COUNT),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = rememberRecapFlexFont(weight = 760, width = 104f),
+                    color = palette.accent.copy(alpha = 0.85f),
+                    maxLines = 1
+                )
+            }
+        } ?: slide.taste?.let { taste ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

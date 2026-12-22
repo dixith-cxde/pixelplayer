@@ -167,6 +167,11 @@ sealed interface RecapSlide {
         override val key: String get() = "songs"
     }
 
+    /** The year's listener type, built from when, what, how much and where they listen. */
+    data class Persona(val persona: RecapPersona, val year: Int) : RecapSlide {
+        override val key: String get() = "persona"
+    }
+
     data class Summary(
         val year: Int,
         val isSoFar: Boolean,
@@ -177,7 +182,8 @@ sealed interface RecapSlide {
         val topAlbum: RecapAlbumItem?,
         val personality: ListeningPersonality,
         val canPlayTopSongs: Boolean,
-        val taste: RecapTaste? = null
+        val taste: RecapTaste? = null,
+        val persona: RecapPersona? = null
     ) : RecapSlide {
         override val key: String get() = "summary"
     }
@@ -210,6 +216,61 @@ data class RecapTaste(
     val varietyScore: Int,
     val artistCount: Int
 )
+
+/** How much someone listens on the days they listen at all. */
+enum class RecapRhythm { EASYGOING, STEADY, RELENTLESS }
+
+/** Where the listening came from: own files, YouTube Music, or both. */
+enum class RecapSource { COLLECTOR, HYBRID, STREAMER }
+
+/**
+ * One of [RecapPersona.TYPE_COUNT] listener types: time of day names it and colours it, taste
+ * picks its main shape, rhythm and source decide what orbits it. Every combination draws a
+ * different emblem, so it reads as "yours" without shipping any artwork.
+ */
+@Immutable
+data class RecapPersona(
+    val time: ListeningPersonality,
+    val identity: RecapTasteIdentity,
+    val rhythm: RecapRhythm,
+    val source: RecapSource
+) {
+    /** 1-based position among all types, shown as "No. 42". */
+    val number: Int
+        get() = ((time.ordinal * RecapTasteIdentity.entries.size + identity.ordinal) *
+            RecapRhythm.entries.size + rhythm.ordinal) * RecapSource.entries.size + source.ordinal + 1
+
+    companion object {
+        val TYPE_COUNT = ListeningPersonality.entries.size * RecapTasteIdentity.entries.size *
+            RecapRhythm.entries.size * RecapSource.entries.size
+    }
+}
+
+private fun recapPersona(
+    recap: ListeningRecap,
+    taste: RecapTaste?,
+    youtubeShare: Float
+): RecapPersona? {
+    taste ?: return null
+    val summary = recap.summary
+    val perActiveDayMinutes = if (summary.activeDays > 0) {
+        summary.totalDurationMs / summary.activeDays / 60_000L
+    } else 0L
+    return RecapPersona(
+        time = recap.personality,
+        identity = taste.identity,
+        rhythm = when {
+            perActiveDayMinutes < 30 -> RecapRhythm.EASYGOING
+            perActiveDayMinutes < 120 -> RecapRhythm.STEADY
+            else -> RecapRhythm.RELENTLESS
+        },
+        source = when {
+            youtubeShare < 0.25f -> RecapSource.COLLECTOR
+            youtubeShare < 0.75f -> RecapSource.HYBRID
+            else -> RecapSource.STREAMER
+        }
+    )
+}
 
 /**
  * The story for [recap]: intro, minutes and summary always, every other slide only when it has
@@ -272,6 +333,7 @@ internal fun buildRecapSlides(
         .map { it.toRecapItem() }
 
     val taste = recapTaste(recap, genres)
+    val persona = recapPersona(recap, taste, youtubeShare)
     // Seeded by the year, so the options keep their order when the story is rebuilt.
     val random = Random(recap.year)
 
@@ -347,6 +409,7 @@ internal fun buildRecapSlides(
         if (songs.isNotEmpty()) {
             add(RecapSlide.TopSongs(songs = songs.toImmutableList(), uniqueSongs = summary.uniqueSongs))
         }
+        persona?.let { add(RecapSlide.Persona(persona = it, year = recap.year)) }
         add(
             RecapSlide.Summary(
                 year = recap.year,
@@ -358,7 +421,8 @@ internal fun buildRecapSlides(
                 topAlbum = albums.firstOrNull(),
                 personality = recap.personality,
                 canPlayTopSongs = canPlayTopSongs,
-                taste = taste
+                taste = taste,
+                persona = persona
             )
         )
     }

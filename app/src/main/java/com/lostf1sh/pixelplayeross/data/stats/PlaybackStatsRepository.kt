@@ -387,7 +387,7 @@ class PlaybackStatsRepository @Inject constructor(
         val topAlbums = segmentsBySong.entries
             .groupBy { (songId, _) ->
                 val song = songMap[songId]
-                song?.album?.takeIf { it.isNotBlank() } ?: UNKNOWN_ALBUM
+                song?.album?.takeUnless { isPlaceholderAlbum(it) } ?: UNKNOWN_ALBUM
             }
             .map { (album, groupedSongs) ->
                 val flattened = groupedSongs.flatMap { it.value }
@@ -1287,6 +1287,13 @@ class PlaybackStatsRepository @Inject constructor(
          */
         internal const val UNKNOWN_ARTIST = "Unknown Artist"
         internal const val UNKNOWN_ALBUM = "Unknown Album"
+
+        private val PlaceholderAlbums = setOf("", "unknown", "unknown album", "<unknown>")
+
+        /** Blank or a stand-in name ("Unknown album", "<unknown>") rather than a real album. */
+        fun isPlaceholderAlbum(album: String?): Boolean =
+            album == null || album.trim().lowercase(Locale.ROOT) in PlaceholderAlbums
+
         internal const val UNKNOWN_GENRE = "Unknown Genre"
 
         /** Entries in each top list of a summary. */

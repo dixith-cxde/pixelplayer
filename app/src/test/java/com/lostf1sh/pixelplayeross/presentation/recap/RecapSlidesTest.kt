@@ -35,6 +35,7 @@ class RecapSlidesTest {
             RecapSlide.TopAlbums::class,
             RecapSlide.TopArtists::class,
             RecapSlide.TopSongs::class,
+            RecapSlide.Persona::class,
             RecapSlide.Summary::class
         ).inOrder()
     }

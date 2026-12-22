@@ -138,6 +138,7 @@ internal fun RecapSlideContent(
                 slide, palette, reveal, isActive, contentPadding, scrollState, quizAnswer, onQuizAnswer
             )
             is RecapSlide.Taste -> RecapTasteSlide(slide, palette, reveal, isActive, contentPadding, scrollState)
+            is RecapSlide.Persona -> RecapPersonaSlide(slide, palette, reveal, isActive, contentPadding, scrollState)
         }
     }
 }

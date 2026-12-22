@@ -168,4 +168,34 @@
     <string name="recap_summary_taste">Taste identity</string>
     <!-- %1$d is a score out of 100. -->
     <string name="recap_summary_variety">%1$d/100 variety</string>
+
+    <!-- Listener type (persona) slide -->
+    <string name="recap_persona_kicker">Your listener type</string>
+    <!-- %1$s is a time-of-day word (Midnight), %2$s a character noun (Voyager). -->
+    <string name="recap_persona_name">The %1$s %2$s</string>
+    <!-- %1$d is this type's number, %2$d how many types there are. -->
+    <string name="recap_persona_number">No. %1$d of %2$d</string>
+    <string name="recap_persona_time_early">Sunrise</string>
+    <string name="recap_persona_time_day">Daylight</string>
+    <string name="recap_persona_time_evening">Golden-hour</string>
+    <string name="recap_persona_time_night">Midnight</string>
+    <string name="recap_persona_identity_devotee">Loyalist</string>
+    <string name="recap_persona_identity_explorer">Voyager</string>
+    <string name="recap_persona_identity_shapeshifter">Chameleon</string>
+    <string name="recap_persona_identity_comfort">Homebody</string>
+    <string name="recap_persona_line_early">Your music starts before the day does.</string>
+    <string name="recap_persona_line_day">You soundtrack the hours everyone else is busy.</string>
+    <string name="recap_persona_line_evening">You press play when the light turns gold.</string>
+    <string name="recap_persona_line_night">You come alive after dark.</string>
+    <string name="recap_persona_line_devotee">Once something clicks, you stay loyal to it.</string>
+    <string name="recap_persona_line_explorer">You never stay in one place for long.</string>
+    <string name="recap_persona_line_shapeshifter">You move between moods with ease.</string>
+    <string name="recap_persona_line_comfort">You know what you love and keep it close.</string>
+    <string name="recap_persona_rhythm_easygoing">Easygoing</string>
+    <string name="recap_persona_rhythm_steady">Steady</string>
+    <string name="recap_persona_rhythm_relentless">Relentless</string>
+    <string name="recap_persona_source_collector">Crate digger</string>
+    <string name="recap_persona_source_hybrid">Hybrid listener</string>
+    <string name="recap_persona_source_streamer">Streamer</string>
+    <string name="recap_summary_persona">Listener type</string>
 </resources>

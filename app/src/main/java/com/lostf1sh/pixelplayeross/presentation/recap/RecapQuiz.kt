@@ -86,7 +86,7 @@ internal fun RecapQuizSlide(
 
     Box(Modifier.fillMaxSize()) {
         RecapBackdropShape(
-            shape = MaterialShapes.Burst.toShape(),
+            shape = MaterialShapes.Clover8Leaf.toShape(),
             color = palette.accent.copy(alpha = 0.22f),
             active = isActive,
             size = 300.dp,

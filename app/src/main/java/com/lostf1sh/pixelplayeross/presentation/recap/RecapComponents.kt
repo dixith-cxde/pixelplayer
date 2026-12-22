@@ -91,6 +91,7 @@ import java.text.NumberFormat
 import kotlin.math.roundToLong
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.isActive
 
 /** How far apart, in reveal progress, consecutive elements of a slide start appearing. */
@@ -130,7 +131,24 @@ internal data class RecapPalette(
  * (and every card shared from it) looks the same on every phone, like a printed poster.
  */
 @Composable
-internal fun rememberRecapPalettes(): ImmutableList<RecapPalette> = RecapPopPalettes
+internal fun rememberRecapPalettes(slides: List<RecapSlide>): ImmutableList<RecapPalette> =
+    remember(slides) { recapPalettesFor(slides) }
+
+/**
+ * One palette per slide: pop colours in turn, except the persona page, which takes its time of
+ * day's colours, and the closing card, which always uses [RecapSummaryPalette].
+ */
+internal fun recapPalettesFor(slides: List<RecapSlide>): ImmutableList<RecapPalette> {
+    if (slides.isEmpty()) return RecapPopPalettes
+    var popIndex = 0
+    return slides.map { slide ->
+        when (slide) {
+            is RecapSlide.Summary -> RecapSummaryPalette
+            is RecapSlide.Persona -> slide.persona.time.personaPalette()
+            else -> RecapPopPalettes[popIndex++ % RecapPopPalettes.size]
+        }
+    }.toImmutableList()
+}
 
 private val Ink = Color(0xFF14101C)
 private val Paper = Color(0xFFFFFFFF)
@@ -143,16 +161,21 @@ private val Mint = Color(0xFF2EE6B0)
 private val Sky = Color(0xFF3DB8FF)
 private val Midnight = Color(0xFF16112B)
 
+// Each page pairs one loud colour with ink (or white) and a single pop that belongs with it;
+// no page mixes two loud colours that fight (yellow with pink, pink with yellow).
 private val RecapPopPalettes: ImmutableList<RecapPalette> = persistentListOf(
     RecapPalette(background = ElectricViolet, content = Paper, accent = Lime, onAccent = Ink),
-    RecapPalette(background = Lime, content = Ink, accent = ElectricViolet, onAccent = Paper),
-    RecapPalette(background = HotPink, content = Ink, accent = Sunshine, onAccent = Ink),
-    RecapPalette(background = Midnight, content = Paper, accent = HotPink, onAccent = Ink),
+    RecapPalette(background = Lime, content = Ink, accent = Ink, onAccent = Lime),
+    RecapPalette(background = HotPink, content = Ink, accent = Ink, onAccent = HotPink),
+    RecapPalette(background = Midnight, content = Paper, accent = Mint, onAccent = Ink),
     RecapPalette(background = Tangerine, content = Ink, accent = Ink, onAccent = Tangerine),
-    RecapPalette(background = Mint, content = Ink, accent = ElectricViolet, onAccent = Paper),
-    RecapPalette(background = Sunshine, content = Ink, accent = HotPink, onAccent = Ink),
-    RecapPalette(background = Sky, content = Ink, accent = Midnight, onAccent = Lime)
+    RecapPalette(background = Mint, content = Ink, accent = Midnight, onAccent = Mint),
+    RecapPalette(background = Sunshine, content = Ink, accent = Ink, onAccent = Sunshine),
+    RecapPalette(background = Sky, content = Ink, accent = Midnight, onAccent = Sky)
 )
+
+/** The closing card: black page, pink card with black ink, pink main button. */
+internal val RecapSummaryPalette = RecapPalette(background = Ink, content = Paper, accent = HotPink, onAccent = Ink)
 
 /** Palettes cycle by page, so neighbouring slides always differ whichever slides are present. */
 internal fun ImmutableList<RecapPalette>.forPage(page: Int): RecapPalette = this[page.mod(size)]
@@ -628,7 +651,7 @@ internal fun RecapMorphBlob(
 }
 
 private val DefaultBlobShapes = listOf(
-    MaterialShapes.SoftBurst,
+    MaterialShapes.Cookie7Sided,
     MaterialShapes.Cookie12Sided,
     MaterialShapes.Clover8Leaf,
     MaterialShapes.Cookie9Sided

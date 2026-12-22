@@ -43,6 +43,10 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
         )
     }
 
+    /** Song results only: one request instead of the three [search] makes. */
+    suspend fun searchSongs(query: String): List<YtSong> =
+        parseItems(post("search") { put("query", query); put("params", PARAMS_SONGS) }).filterIsInstance<YtSong>()
+
     /** YouTube Music's radio for a song: the "similar songs" queue. The seed song comes first. */
     suspend fun radio(videoId: String): List<YtSong> = radioPage(videoId).songs
 

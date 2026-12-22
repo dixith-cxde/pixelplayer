@@ -8,6 +8,7 @@ import com.lostf1sh.pixelplayeross.data.repository.ArtistImageRepository
 import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import com.lostf1sh.pixelplayeross.data.stats.ListeningRecap
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository
+import com.lostf1sh.pixelplayeross.data.youtube.AlbumLookup
 import com.lostf1sh.pixelplayeross.data.youtube.YouTubeListenStore
 import com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongCatalog
 import com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 /**
@@ -43,6 +45,7 @@ class RecapViewModel @Inject constructor(
     private val artistImageRepository: ArtistImageRepository,
     private val youTubeSongCatalog: YouTubeSongCatalog,
     private val youTubeListenStore: YouTubeListenStore,
+    private val albumLookup: AlbumLookup,
     private val dispatchers: DispatcherProvider
 ) : ViewModel() {
 
@@ -74,10 +77,17 @@ class RecapViewModel @Inject constructor(
      * standing in for their picture, then swaps the pictures in: those can wait on the network.
      */
     private suspend fun load() {
-        val songs = withContext(dispatchers.io) {
+        var songs = withContext(dispatchers.io) {
             musicRepository.getAllSongsOnce() + playedYouTubeSongs()
         }
-        val recap = playbackStatsRepository.loadRecap(year, songs)
+        var recap = playbackStatsRepository.loadRecap(year, songs)
+        if (recap != null) {
+            val withAlbums = withAlbumsLookedUp(recap, songs)
+            if (withAlbums !== songs) {
+                songs = withAlbums
+                recap = playbackStatsRepository.loadRecap(year, songs)
+            }
+        }
         if (recap == null || recap.summary.totalDurationMs < RecapSchedule.MIN_RECAP_LISTENING_MS) {
             _uiState.value = RecapUiState.NotEnoughData(year)
             return
@@ -126,6 +136,28 @@ class RecapViewModel @Inject constructor(
     private var youtubeShare = 0f
 
     /**
+     * [songs] with real albums for the year's played songs tagged "Unknown album", looked up on
+     * YouTube Music, most played first. The same list when nothing was found. Waits at most a
+     * few seconds: answers are cached, so a slow first lookup fills in on the next open.
+     */
+    private suspend fun withAlbumsLookedUp(recap: ListeningRecap, songs: List<Song>): List<Song> {
+        val songsById = songs.associateBy { it.id }
+        val played = recap.summary.songs.mapNotNull { songsById[it.songId] }
+        if (played.none { PlaybackStatsRepository.isPlaceholderAlbum(it.album) }) return songs
+        val filled = try {
+            withTimeoutOrNull(ALBUM_LOOKUP_TIMEOUT_MS) { albumLookup.fillMissingAlbums(played) }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (e: Exception) {
+            Timber.w(e, "Album lookup failed")
+            null
+        } ?: return songs
+        val changed = filled.filterIndexed { index, song -> song.album != played[index].album }.associateBy { it.id }
+        if (changed.isEmpty()) return songs
+        return songs.map { changed[it.id] ?: it }
+    }
+
+    /**
      * YouTube Music songs with recorded plays. The library query only returns local songs, so
      * without these the stats would count YouTube minutes but leave the songs out of every list.
      * The catalog knows most of them; the listen history fills in any it has dropped.
@@ -163,6 +195,7 @@ class RecapViewModel @Inject constructor(
         const val YEAR_ARG = "year"
 
         private const val YOUTUBE_ID_PREFIX = "youtube_"
+        private const val ALBUM_LOOKUP_TIMEOUT_MS = 5_000L
     }
 }
 

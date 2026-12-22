@@ -214,7 +214,7 @@ private fun RecapStory(
     val slides = model.slides
     val lastIndex = slides.lastIndex
     val pagerState = rememberPagerState { slides.size }
-    val palettes = rememberRecapPalettes()
+    val palettes = rememberRecapPalettes(slides)
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
 

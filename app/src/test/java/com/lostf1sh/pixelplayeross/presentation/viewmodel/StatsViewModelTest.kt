@@ -332,6 +332,7 @@ class StatsViewModelTest {
         playbackStatsRepository = playbackStatsRepository,
         musicRepository = musicRepository,
         artistImageRepository = artistImageRepository,
+        youTubeListenStore = io.mockk.mockk(relaxed = true),
         dispatchers = dispatchers
     )
 

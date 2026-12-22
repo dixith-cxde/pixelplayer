@@ -8,6 +8,8 @@ import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackStatsSummary
 import com.lostf1sh.pixelplayeross.data.stats.StatsTimeRange
+import com.lostf1sh.pixelplayeross.data.youtube.YouTubeListenStore
+import com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri
 import com.lostf1sh.pixelplayeross.di.DispatcherProvider
 import com.lostf1sh.pixelplayeross.presentation.stats.resolveStatsArtistImages
 import com.lostf1sh.pixelplayeross.utils.GenreParser
@@ -34,6 +36,7 @@ class StatsViewModel @Inject constructor(
     private val playbackStatsRepository: PlaybackStatsRepository,
     private val musicRepository: MusicRepository,
     private val artistImageRepository: ArtistImageRepository,
+    private val youTubeListenStore: YouTubeListenStore,
     private val dispatchers: DispatcherProvider
 ) : ViewModel() {
 
@@ -204,9 +207,22 @@ class StatsViewModel @Inject constructor(
         cachedSongs?.let { cached ->
             if (cached.songIds == playedSongIds && cached.songs.isNotEmpty()) return@withLock cached.songs
         }
-        val songs = musicRepository.getSongsByIdsOnce(playedSongIds)
+        val librarySongs = musicRepository.getSongsByIdsOnce(playedSongIds)
+        val songs = librarySongs + youTubeSongsFromHistory(playedSongIds - librarySongs.mapTo(HashSet()) { it.id })
         cachedSongs = PlayedSongs(playedSongIds, songs)
         songs
+    }
+
+    /**
+     * YouTube songs the catalog has dropped (it keeps a limited number), rebuilt from the listen
+     * history so their minutes still show under a title and artist.
+     */
+    private suspend fun youTubeSongsFromHistory(missingIds: Set<String>): List<Song> {
+        val youTubeIds = missingIds.filter { it.startsWith("youtube_") }
+        if (youTubeIds.isEmpty()) return emptyList()
+        youTubeListenStore.awaitLoaded()
+        val byVideoId = youTubeListenStore.listens.value.associate { it.song.videoId to it.song }
+        return youTubeIds.mapNotNull { id -> YouTubeSongUri.parseMediaId(id)?.let(byVideoId::get)?.toSong() }
     }
 
     /** Library songs for [songIds], in the given order; ids no longer in the library are dropped. */

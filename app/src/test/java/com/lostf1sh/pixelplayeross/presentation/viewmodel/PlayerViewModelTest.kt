@@ -258,7 +258,9 @@ class PlayerViewModelTest {
             mockPlaylistSelectionStateHolder,
             sessionToken,
             mockMediaControllerFactory,
-            testDispatchers
+            testDispatchers,
+            io.mockk.mockk(relaxed = true),
+            io.mockk.mockk(relaxed = true)
         )
     }
 
