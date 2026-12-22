@@ -175,7 +175,7 @@ fun YtSectionHeader(title: String, modifier: Modifier = Modifier) {
         text = title,
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.SemiBold,
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
     )
 }
 
@@ -251,7 +251,7 @@ fun YtArtistCarousel(artists: List<YtArtist>, onClick: (YtArtist) -> Unit) {
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** Same card as the home screen's Recently added row, so every home row looks alike. */
 @Composable
 private fun YtCard(
     title: String,
@@ -261,35 +261,15 @@ private fun YtCard(
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    Column(
-        horizontalAlignment = if (circular) Alignment.CenterHorizontally else Alignment.Start,
-        modifier = Modifier.width(144.dp).clip(RoundedCornerShape(16.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    ) {
-        AsyncImage(
-            model = thumbnail,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(144.dp).clip(if (circular) CircleShape else RoundedCornerShape(20.dp)),
-        )
-        Text(
-            title,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        if (!subtitle.isNullOrBlank()) {
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+    com.lostf1sh.pixelplayeross.presentation.components.HomeSongCard(
+        title = title,
+        subtitle = subtitle,
+        artModel = thumbnail,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        circularArt = circular,
+    )
 }
-
 
 /**
  * Saved searches as a chip row. With an empty query it shows the latest ones; while typing it shows

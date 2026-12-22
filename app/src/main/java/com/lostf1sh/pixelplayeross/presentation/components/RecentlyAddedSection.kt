@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -106,9 +107,11 @@ fun RecentlyAddedSection(
                 key = { it.id },
                 contentType = { "recently_added_card" }
             ) { song ->
-                RecentlyAddedSongCard(
-                    song = song,
-                    isCurrentSong = currentSongId == song.id,
+                HomeSongCard(
+                    title = song.title,
+                    subtitle = song.displayArtist,
+                    artModel = song.albumArtUriString,
+                    isCurrent = currentSongId == song.id,
                     onClick = { onSongClick(song) },
                     onLongClick = { onSongLongClick(song) }
                 )
@@ -117,14 +120,22 @@ fun RecentlyAddedSection(
     }
 }
 
+/**
+ * The home screen's one card style: artwork inset in a tonal card, title and subtitle under it
+ * inside the card's padding. Every card row on the home screen uses it.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecentlyAddedSongCard(
-    song: Song,
-    isCurrentSong: Boolean,
+fun HomeSongCard(
+    title: String,
+    subtitle: String?,
+    artModel: Any?,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: (() -> Unit)? = null,
+    isCurrent: Boolean = false,
+    circularArt: Boolean = false
 ) {
+    val isCurrentSong = isCurrent
     val cardShape = RoundedCornerShape(18.dp)
     val containerColor = if (isCurrentSong) {
         MaterialTheme.colorScheme.secondaryContainer
@@ -161,17 +172,17 @@ private fun RecentlyAddedSongCard(
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
             SmartImage(
-                model = song.albumArtUriString,
-                contentDescription = stringResource(R.string.cd_album_art_for_title, song.title),
+                model = artModel,
+                contentDescription = stringResource(R.string.cd_album_art_for_title, title),
                 targetSize = HomeRecentlyAddedArtTargetSize,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(HomeRecentlyAddedCardWidth - 16.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(if (circularArt) CircleShape else RoundedCornerShape(12.dp))
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = song.title,
+                text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = titleColor,
@@ -179,8 +190,9 @@ private fun RecentlyAddedSongCard(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
+            // Kept even when empty, so cards in a row stay the same height.
             Text(
-                text = song.displayArtist,
+                text = subtitle.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
                 color = artistColor,
                 maxLines = 1,
