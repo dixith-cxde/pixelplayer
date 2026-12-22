@@ -101,14 +101,7 @@ class YouTubeViewModel @Inject constructor(
         }
     }
 
-    /** Fetches a song's radio (similar songs), seed first, and hands it to [onReady] for playback. */
-    fun startRadio(song: YtSong, onReady: (List<YtSong>) -> Unit) {
-        viewModelScope.launch {
-            val radio = runCatching { innerTube.radio(song.videoId) }.getOrDefault(emptyList())
-            onReady(listOf(song) + radio.filter { it.videoId != song.videoId })
-        }
-    }
-}
+    /** Fetches a song's radio (similar songs), seed first, and hands it to [onReady] for playback. */}
 
 @HiltViewModel
 class YouTubeAlbumViewModel @Inject constructor(

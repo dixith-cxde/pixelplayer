@@ -8,6 +8,9 @@ import com.lostf1sh.pixelplayeross.data.repository.ArtistImageRepository
 import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import com.lostf1sh.pixelplayeross.data.stats.ListeningRecap
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository
+import com.lostf1sh.pixelplayeross.data.youtube.YouTubeListenStore
+import com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongCatalog
+import com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri
 import com.lostf1sh.pixelplayeross.di.DispatcherProvider
 import com.lostf1sh.pixelplayeross.presentation.recap.RecapSchedule
 import com.lostf1sh.pixelplayeross.presentation.recap.RecapSlide
@@ -38,6 +41,8 @@ class RecapViewModel @Inject constructor(
     private val playbackStatsRepository: PlaybackStatsRepository,
     private val musicRepository: MusicRepository,
     private val artistImageRepository: ArtistImageRepository,
+    private val youTubeSongCatalog: YouTubeSongCatalog,
+    private val youTubeListenStore: YouTubeListenStore,
     private val dispatchers: DispatcherProvider
 ) : ViewModel() {
 
@@ -69,7 +74,9 @@ class RecapViewModel @Inject constructor(
      * standing in for their picture, then swaps the pictures in: those can wait on the network.
      */
     private suspend fun load() {
-        val songs = withContext(dispatchers.io) { musicRepository.getAllSongsOnce() }
+        val songs = withContext(dispatchers.io) {
+            musicRepository.getAllSongsOnce() + playedYouTubeSongs()
+        }
         val recap = playbackStatsRepository.loadRecap(year, songs)
         if (recap == null || recap.summary.totalDurationMs < RecapSchedule.MIN_RECAP_LISTENING_MS) {
             _uiState.value = RecapUiState.NotEnoughData(year)
@@ -85,6 +92,11 @@ class RecapViewModel @Inject constructor(
         val covers = recap.summary.topArtists
             .mapNotNull { artist -> recap.mostPlayedCoverOf(artist.artist, songsById)?.let { artist.artist to it } }
             .toMap()
+        youtubeShare = recap.summary.songs.let { played ->
+            val total = played.sumOf { it.totalDurationMs }
+            if (total <= 0L) 0f
+            else played.filter { it.songId.startsWith(YOUTUBE_ID_PREFIX) }.sumOf { it.totalDurationMs }.toFloat() / total
+        }
         val model = buildModel(recap, isSoFar, covers)
         _uiState.value = RecapUiState.Ready(model)
 
@@ -111,6 +123,24 @@ class RecapViewModel @Inject constructor(
         }
     }
 
+    private var youtubeShare = 0f
+
+    /**
+     * YouTube Music songs with recorded plays. The library query only returns local songs, so
+     * without these the stats would count YouTube minutes but leave the songs out of every list.
+     * The catalog knows most of them; the listen history fills in any it has dropped.
+     */
+    private suspend fun playedYouTubeSongs(): List<Song> {
+        val ids = playbackStatsRepository.loadPlayedSongIds().filter { it.startsWith(YOUTUBE_ID_PREFIX) }
+        if (ids.isEmpty()) return emptyList()
+        youTubeListenStore.awaitLoaded()
+        val fromHistory = youTubeListenStore.listens.value.associate { it.song.videoId to it.song }
+        return ids.mapNotNull { id ->
+            youTubeSongCatalog.songForId(id)
+                ?: YouTubeSongUri.parseMediaId(id)?.let { fromHistory[it] }?.toSong()
+        }
+    }
+
     private suspend fun buildModel(
         recap: ListeningRecap,
         isSoFar: Boolean,
@@ -121,7 +151,8 @@ class RecapViewModel @Inject constructor(
                 recap = recap,
                 isSoFar = isSoFar,
                 artistImages = artistImages,
-                canPlayTopSongs = topSongsQueue.isNotEmpty()
+                canPlayTopSongs = topSongsQueue.isNotEmpty(),
+                youtubeShare = youtubeShare
             )
         }
         return RecapUiModel(year = year, isSoFar = isSoFar, slides = slides.toImmutableList())
@@ -130,6 +161,8 @@ class RecapViewModel @Inject constructor(
     companion object {
         /** Navigation argument holding the recap's calendar year. */
         const val YEAR_ARG = "year"
+
+        private const val YOUTUBE_ID_PREFIX = "youtube_"
     }
 }
 

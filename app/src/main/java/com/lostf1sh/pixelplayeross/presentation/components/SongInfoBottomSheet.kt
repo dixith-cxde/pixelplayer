@@ -87,6 +87,9 @@ import com.lostf1sh.pixelplayeross.utils.shapes.RoundedStarShape
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.compose.material.icons.rounded.Radio
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.sharedPlayerViewModel
 import com.lostf1sh.pixelplayeross.data.media.CoverArtUpdate
 import com.lostf1sh.pixelplayeross.data.media.CustomMetadataChanges
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.SongInfoBottomSheetViewModel
@@ -150,6 +153,8 @@ fun SongInfoBottomSheet(
     val isCloudSong = remember(song.contentUriString) { CloudOfflineRepository.isCloudSong(song) }
     // Streamed YouTube songs: no file to share, delete, tag or set as a ringtone.
     val isStreamOnly = remember(song.contentUriString) { song.contentUriString.startsWith("youtube://") }
+    // Start radio for every YouTube song, wherever this sheet opens (player, library, playlists...).
+    val radioPlayerViewModel: PlayerViewModel? = if (isStreamOnly) sharedPlayerViewModel() else null
     val offlineFilePath = offlineDownload?.takeIf {
         it.sourceUri == song.contentUriString && it.status == OfflineDownloadStatus.COMPLETE
     }?.localPath
@@ -723,6 +728,25 @@ fun SongInfoBottomSheet(
                                                 )
                                                 Spacer(Modifier.width(10.dp))
                                                 Text(stringResource(R.string.musicbrainz_lookup))
+                                            }
+                                        }
+
+                                        radioPlayerViewModel?.let { player ->
+                                            item {
+                                                FilledTonalButton(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 66.dp),
+                                                    shape = CircleShape,
+                                                    onClick = {
+                                                        player.startYouTubeRadio(song)
+                                                        onDismiss()
+                                                    },
+                                                ) {
+                                                    Icon(Icons.Rounded.Radio, contentDescription = null)
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text(stringResource(R.string.youtube_start_radio))
+                                                }
                                             }
                                         }
 

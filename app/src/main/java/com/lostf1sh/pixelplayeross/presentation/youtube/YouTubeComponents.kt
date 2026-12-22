@@ -91,17 +91,25 @@ fun rememberYtSongActions(
     playerViewModel: PlayerViewModel,
     youTubeViewModel: YouTubeViewModel,
     navController: NavController,
-): YtSongActions = remember(songs, queueName) {
+    /**
+     * Tapping a song starts its radio, as YouTube Music does for search results and
+     * recommendations. Off for albums and artist pages, which play their own list.
+     */
+    playAsRadio: Boolean = false,
+): YtSongActions = remember(songs, queueName, playAsRadio) {
     YtSongActions(
         onPlay = {
-            youTubeViewModel.rememberSongs(songs)
-            playerViewModel.playYouTube(songs, it, queueName)
+            if (playAsRadio) {
+                youTubeViewModel.rememberSongs(listOf(it))
+                playerViewModel.startYouTubeRadio(it.toSong())
+            } else {
+                youTubeViewModel.rememberSongs(songs)
+                playerViewModel.playYouTube(songs, it, queueName)
+            }
         },
         onRadio = { seed ->
-            youTubeViewModel.startRadio(seed) { radio ->
-                youTubeViewModel.rememberSongs(radio)
-                playerViewModel.playYouTube(radio, seed, "Radio: ${seed.title}")
-            }
+            youTubeViewModel.rememberSongs(listOf(seed))
+            playerViewModel.startYouTubeRadio(seed.toSong())
         },
         onAlbum = { navController.navigateSafely(Screen.YouTubeAlbum.createRoute(it)) },
         onArtist = { navController.navigateSafely(Screen.YouTubeArtist.createRoute(it)) },
@@ -143,20 +151,8 @@ fun YtSongOptionsHost(
         onNavigateToArtist = { artistId?.let(actions.onArtist); dismiss() },
         onNavigateToGenre = {},
         onEditSong = { _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        // Start radio is built into the sheet for every YouTube song.
         removeFromListTrigger = {},
-        extraActions = {
-            item {
-                FilledTonalButton(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 66.dp),
-                    shape = CircleShape,
-                    onClick = { actions.onRadio(yt); dismiss() },
-                ) {
-                    Icon(Icons.Rounded.Radio, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.youtube_start_radio))
-                }
-            }
-        },
     )
 
     playlistSongs?.let { songs ->

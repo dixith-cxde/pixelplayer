@@ -39,8 +39,49 @@ data class YtSong(
     val album: YtRef? = null,
     val durationMs: Long = 0L,
     val thumbnail: String? = null,
+    /** YouTube Music's kind of upload: MUSIC_VIDEO_TYPE_ATV (song), _OMV (official video), _UGC (fan upload). */
+    val videoType: String? = null,
 ) {
     val artistText: String get() = artists.joinToString(", ") { it.name }
+
+    /** Uploaded by a fan channel rather than the artist or label: the channel is not the artist. */
+    val isUserUpload: Boolean get() = videoType == VIDEO_TYPE_USER_UPLOAD
+
+    /**
+     * Same song with video noise taken off the title ("(Official Video)", "[Lyrics]"). For a fan
+     * upload titled "Artist - Song", the artist comes from the title instead of the channel name,
+     * so lyrics lookups and the player show the real artist.
+     */
+    fun withCleanVideoTitle(): YtSong {
+        if (videoType != VIDEO_TYPE_USER_UPLOAD && videoType != VIDEO_TYPE_OFFICIAL_VIDEO) return this
+        var cleanTitle = title.replace(VIDEO_NOISE_REGEX, "").trim().ifBlank { title }
+        var cleanArtists = artists
+        if (videoType == VIDEO_TYPE_USER_UPLOAD) {
+            val match = ARTIST_TITLE_REGEX.matchEntire(cleanTitle)
+            val artistPart = match?.groupValues?.get(1)?.trim().orEmpty()
+            val titlePart = match?.groupValues?.get(2)?.trim().orEmpty()
+            if (artistPart.isNotEmpty() && titlePart.isNotEmpty()) {
+                cleanTitle = titlePart
+                cleanArtists = artistPart.split(ARTIST_SPLIT_REGEX).map(String::trim).filter(String::isNotEmpty)
+                    .map { YtRef("", it) }
+            } else {
+                cleanArtists = artists.map { it.copy(name = it.name.removeSuffix(" - Topic").replace(VEVO_REGEX, "").trim()) }
+            }
+        }
+        return copy(title = cleanTitle, artists = cleanArtists)
+    }
+
+    companion object {
+        const val VIDEO_TYPE_USER_UPLOAD = "MUSIC_VIDEO_TYPE_UGC"
+        const val VIDEO_TYPE_OFFICIAL_VIDEO = "MUSIC_VIDEO_TYPE_OMV"
+        private val VIDEO_NOISE_REGEX = Regex(
+            "\\s*[(\\[][^)\\]]*\\b(official|video|audio|lyrics?|visuali[sz]er|mv|hd|hq|4k)\\b[^)\\]]*[)\\]]",
+            RegexOption.IGNORE_CASE,
+        )
+        private val ARTIST_TITLE_REGEX = Regex("^(.+?)\\s+[-–—]\\s+(.+)$")
+        private val ARTIST_SPLIT_REGEX = Regex("\\s*(?:,|&|\\s+x\\s+|\\s+feat\\.?\\s+|\\s+ft\\.?\\s+)\\s*", RegexOption.IGNORE_CASE)
+        private val VEVO_REGEX = Regex("VEVO$")
+    }
 
     fun toSong(): Song = Song(
         id = YouTubeSongUri.mediaId(videoId),
@@ -84,6 +125,10 @@ data class YtArtistPage(
     val albums: List<YtAlbum>,
     val similarArtists: List<YtArtist>,
 )
+
+/** One page of a song radio, and the token for the page after it (null when the radio has ended). */
+@Immutable
+data class YtRadioPage(val songs: List<YtSong>, val continuation: String?)
 
 @Immutable
 data class YtShelf(val title: String, val songs: List<YtSong>)

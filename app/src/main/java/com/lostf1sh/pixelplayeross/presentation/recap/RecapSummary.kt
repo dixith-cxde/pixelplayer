@@ -238,6 +238,40 @@ private fun RecapSummaryCard(slide: RecapSlide.Summary, palette: RecapPalette) {
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        slide.taste?.let { taste ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ink)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.recap_summary_taste),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent.copy(alpha = 0.8f),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = recapTasteTitle(taste),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = rememberRecapFlexFont(weight = 860, width = 110f),
+                        color = palette.accent,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.recap_summary_variety, taste.varietyScore),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontFamily = rememberRecapFlexFont(weight = 800, width = 106f),
+                    color = palette.accent,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 

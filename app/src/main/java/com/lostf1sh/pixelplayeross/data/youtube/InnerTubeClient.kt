@@ -44,14 +44,24 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
     }
 
     /** YouTube Music's radio for a song: the "similar songs" queue. The seed song comes first. */
-    suspend fun radio(videoId: String): List<YtSong> {
+    suspend fun radio(videoId: String): List<YtSong> = radioPage(videoId).songs
+
+    /**
+     * One page (about 50 songs) of the radio for [videoId], the same "RDAMVM" queue YouTube Music
+     * plays after a song. Pass the previous page's [YtRadioPage.continuation] to get the next page
+     * of that same radio, the way YouTube Music keeps extending it, instead of starting a new one.
+     */
+    suspend fun radioPage(videoId: String, continuation: String? = null): YtRadioPage {
         val response = post("next") {
-            put("videoId", videoId)
+            if (continuation != null) put("continuation", continuation) else put("videoId", videoId)
             put("playlistId", "RDAMVM$videoId")
             put("isAudioOnly", true)
             put("enablePersistentPlaylistPanel", true)
         }
-        return response.findAll("playlistPanelVideoRenderer").mapNotNull(::parsePanelVideo).distinctBy { it.videoId }
+        val songs = response.findAll("playlistPanelVideoRenderer").mapNotNull(::parsePanelVideo).distinctBy { it.videoId }
+        val next = response.findAll("nextRadioContinuationData").firstOrNull()?.string("continuation")
+            ?: response.findAll("nextContinuationData").firstOrNull()?.string("continuation")
+        return YtRadioPage(songs, next)
     }
 
     suspend fun album(browseId: String): YtAlbumPage {
@@ -162,11 +172,12 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
             videoId != null -> YtSong(
                 videoId = videoId,
                 title = title,
-                artists = detailRuns.refs("UC").ifEmpty { fallbackArtist(detailRuns) },
+                artists = parseArtists(detailRuns),
                 album = detailRuns.refs("MPREb_").firstOrNull(),
                 durationMs = detailRuns.firstNotNullOfOrNull { parseDuration(it.text()) } ?: 0L,
                 thumbnail = thumbnail,
-            )
+                videoType = item.videoType(),
+            ).withCleanVideoTitle()
             browseId?.startsWith("MPREb_") == true -> YtAlbum(
                 browseId = browseId,
                 title = title,
@@ -184,19 +195,42 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
         return YtSong(
             videoId = videoId,
             title = item["title"].runs().firstOrNull()?.text() ?: return null,
-            artists = byline.refs("UC").ifEmpty { fallbackArtist(byline) },
+            artists = parseArtists(byline),
             album = byline.refs("MPREb_").firstOrNull(),
             durationMs = parseDuration(item["lengthText"].runs().firstOrNull()?.text()) ?: 0L,
             thumbnail = item.thumbnail(),
-        )
+            videoType = item.videoType(),
+        ).withCleanVideoTitle()
     }
 
-    /** Some rows link no artist: take the first plain text run that isn't a label, separator or time. */
-    private fun fallbackArtist(runs: List<JsonObject>): List<YtRef> = runs
-        .mapNotNull { it.text()?.trim() }
-        .firstOrNull { it.isNotEmpty() && it != "•" && it !in TYPE_LABELS && parseDuration(it) == null }
-        ?.let { listOf(YtRef("", it)) }
-        .orEmpty()
+    private fun JsonObject.videoType(): String? = (firstElement("musicVideoType") as? JsonPrimitive)?.contentOrNull
+
+    /**
+     * Artists of a song row. Subtitles read "Artist & Artist • Album • 2:25" (sometimes with a "Song"
+     * label first): the artists are the part that links an artist page, or else the first plain part.
+     * Every name in that part is kept, linked or not, so "A, B & C" stays three artists instead of
+     * dropping the ones without a page.
+     */
+    private fun parseArtists(runs: List<JsonObject>): List<YtRef> {
+        val parts = runs.fold(mutableListOf(mutableListOf<JsonObject>())) { acc, run ->
+            if (run.text()?.trim() == "•") acc += mutableListOf<JsonObject>() else acc.last() += run
+            acc
+        }.filter { part -> part.any { !it.text().isNullOrBlank() } }
+        val artistPart = parts.firstOrNull { part -> part.any { it.browseId()?.startsWith("UC") == true } }
+            ?: parts.firstOrNull { part ->
+                val text = part.joinToString("") { it.text().orEmpty() }.trim()
+                part.none { it.browseId()?.startsWith("MPREb_") == true } &&
+                    text !in TYPE_LABELS && parseDuration(text) == null && !COUNT_REGEX.matches(text)
+            }
+            ?: return emptyList()
+        return artistPart.mapNotNull { run ->
+            val name = run.text()?.trim().orEmpty()
+            if (name.isEmpty() || name.lowercase() in ARTIST_JOINERS) return@mapNotNull null
+            YtRef(run.browseId()?.takeIf { it.startsWith("UC") }.orEmpty(), name)
+        }.distinctBy { it.name.lowercase() }
+    }
+
+    private fun JsonObject.browseId(): String? = firstObject("browseEndpoint")?.string("browseId")
 
     private fun List<JsonObject>.refs(prefix: String): List<YtRef> = mapNotNull { run ->
         val id = run.firstObject("browseEndpoint")?.string("browseId") ?: return@mapNotNull null
@@ -233,6 +267,9 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
         val DURATION_REGEX = Regex("^\\d{1,2}(:\\d{2}){1,2}$")
         val GOOGLE_SIZE_REGEX = Regex("=w\\d+-h\\d+.*$")
         val TYPE_LABELS = setOf("Song", "Video", "Album", "Single", "EP", "Artist", "Playlist")
+        val ARTIST_JOINERS = setOf(",", "&", "and", "x", "feat.", "ft.", "with")
+        /** "97K views", "1.2M plays", "3K likes": counts, never an artist. */
+        val COUNT_REGEX = Regex("^[\\d.,]+[KMB]? (views|plays|likes|subscribers)$", RegexOption.IGNORE_CASE)
         val json = Json { ignoreUnknownKeys = true }
     }
 }

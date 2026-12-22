@@ -302,8 +302,44 @@ class PlayerViewModel @Inject constructor(
     private val sessionToken: SessionToken,
     private val mediaControllerFactory: com.lostf1sh.pixelplayeross.data.media.MediaControllerFactory,
     private val dispatchers: DispatcherProvider,
-    private val youTubeSongCatalog: com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongCatalog
+    private val youTubeSongCatalog: com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongCatalog,
+    private val youTubeAutoplay: com.lostf1sh.pixelplayeross.data.youtube.YouTubeAutoplay
 ) : ViewModel() {
+
+    private var youTubeRadioJob: Job? = null
+
+    /**
+     * YouTube Music's Start radio for a YouTube song: plays [song] (or keeps it playing when it is
+     * already the current song) and queues its radio after it, replacing the songs that were next.
+     */
+    fun startYouTubeRadio(song: Song) {
+        val videoId = com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseMediaId(song.id) ?: return
+        if (stablePlayerState.value.currentSong?.id != song.id) {
+            playSongs(listOf(song), song, context.getString(R.string.youtube_radio_queue_name, song.title))
+        }
+        youTubeRadioJob?.cancel()
+        youTubeRadioJob = viewModelScope.launch {
+            val radio = youTubeAutoplay.startRadio(videoId)
+            if (radio.isEmpty()) {
+                _toastEvents.emit(context.getString(R.string.youtube_radio_failed))
+                return@launch
+            }
+            // The seed may still be loading; the radio goes right after it once it is the current song.
+            val controller = withTimeoutOrNull(RADIO_SEED_WAIT_MS) {
+                while (mediaController?.currentMediaItem?.mediaId != song.id) delay(100)
+                mediaController
+            } ?: return@launch
+            val current = controller.currentMediaItemIndex
+            if (current + 1 < controller.mediaItemCount) {
+                controller.removeMediaItems(current + 1, controller.mediaItemCount)
+            }
+            controller.addMediaItems(radio.map { buildPlaybackMediaItem(it.toSong()) })
+        }
+    }
+
+    /** True for a streamed YouTube song, the songs Start radio works for. */
+    fun canStartYouTubeRadio(song: Song): Boolean =
+        com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseMediaId(song.id) != null
 
     /** Route to the YouTube album or artist page of a YouTube song; null for other songs or unknown pages. */
     fun youTubeRouteFor(song: Song, album: Boolean): String? {
@@ -5310,3 +5346,5 @@ internal fun parsePersistedLyrics(rawLyrics: String?): Lyrics? {
         !it.synced.isNullOrEmpty() || !it.plain.isNullOrEmpty()
     }
 }
+
+private const val RADIO_SEED_WAIT_MS = 10_000L

@@ -103,10 +103,12 @@ class YouTubeSongCatalog @Inject constructor(@ApplicationContext context: Contex
 
     private fun YtSong.mergedWith(newer: YtSong): YtSong = newer.copy(
         title = newer.title.ifBlank { title },
-        artists = if (newer.artists.any { it.id.isNotBlank() } || artists.isEmpty()) newer.artists else artists,
+        // A fan upload's artist comes from its title (no page), and should replace the channel name.
+        artists = if (newer.isUserUpload || newer.artists.any { it.id.isNotBlank() } || artists.isEmpty()) newer.artists else artists,
         album = newer.album?.takeIf { it.id.isNotBlank() } ?: album ?: newer.album,
         durationMs = newer.durationMs.takeIf { it > 0 } ?: durationMs,
         thumbnail = newer.thumbnail ?: thumbnail,
+        videoType = newer.videoType ?: videoType,
     )
 
     private companion object {

@@ -521,7 +521,8 @@ class PlaybackStatsRepository @Inject constructor(
         val uniqueAlbums = segmentsBySong.keys
             .mapNotNull { songMap[it] }
             .filter { it.album.isNotBlank() }
-            .distinctBy { it.albumId }
+            // Streamed songs have no album id (-1); tell their albums apart by name.
+            .distinctBy { if (it.albumId > 0L) it.albumId.toString() else "name:" + it.album.lowercase() }
             .size
 
         val daySlices = spans.flatMap { sliceSpanByDay(it, zoneId) }

@@ -124,22 +124,35 @@ internal data class RecapPalette(
     val onAccent: Color
 )
 
+/**
+ * The recap's own loud colour set: saturated pages with near-black or white ink, each paired with
+ * a contrasting pop colour for the hero element. Fixed rather than theme-driven, so the story
+ * (and every card shared from it) looks the same on every phone, like a printed poster.
+ */
 @Composable
-internal fun rememberRecapPalettes(): ImmutableList<RecapPalette> {
-    val scheme = MaterialTheme.colorScheme
-    return remember(scheme) {
-        // Some schemes use translucent containers; flatten them so pages never show through.
-        fun Color.opaque() = compositeOver(scheme.surface)
-        persistentListOf(
-            RecapPalette(scheme.primary.opaque(), scheme.onPrimary, scheme.primaryContainer.opaque(), scheme.onPrimaryContainer),
-            RecapPalette(scheme.primaryContainer.opaque(), scheme.onPrimaryContainer, scheme.primary.opaque(), scheme.onPrimary),
-            RecapPalette(scheme.tertiaryContainer.opaque(), scheme.onTertiaryContainer, scheme.tertiary.opaque(), scheme.onTertiary),
-            RecapPalette(scheme.secondaryContainer.opaque(), scheme.onSecondaryContainer, scheme.secondary.opaque(), scheme.onSecondary),
-            RecapPalette(scheme.secondary.opaque(), scheme.onSecondary, scheme.secondaryContainer.opaque(), scheme.onSecondaryContainer),
-            RecapPalette(scheme.tertiary.opaque(), scheme.onTertiary, scheme.tertiaryContainer.opaque(), scheme.onTertiaryContainer)
-        )
-    }
-}
+internal fun rememberRecapPalettes(): ImmutableList<RecapPalette> = RecapPopPalettes
+
+private val Ink = Color(0xFF14101C)
+private val Paper = Color(0xFFFFFFFF)
+private val ElectricViolet = Color(0xFF5B2EFF)
+private val Lime = Color(0xFFC8FF3D)
+private val HotPink = Color(0xFFFF4FA3)
+private val Sunshine = Color(0xFFFFE14D)
+private val Tangerine = Color(0xFFFF7A1A)
+private val Mint = Color(0xFF2EE6B0)
+private val Sky = Color(0xFF3DB8FF)
+private val Midnight = Color(0xFF16112B)
+
+private val RecapPopPalettes: ImmutableList<RecapPalette> = persistentListOf(
+    RecapPalette(background = ElectricViolet, content = Paper, accent = Lime, onAccent = Ink),
+    RecapPalette(background = Lime, content = Ink, accent = ElectricViolet, onAccent = Paper),
+    RecapPalette(background = HotPink, content = Ink, accent = Sunshine, onAccent = Ink),
+    RecapPalette(background = Midnight, content = Paper, accent = HotPink, onAccent = Ink),
+    RecapPalette(background = Tangerine, content = Ink, accent = Ink, onAccent = Tangerine),
+    RecapPalette(background = Mint, content = Ink, accent = ElectricViolet, onAccent = Paper),
+    RecapPalette(background = Sunshine, content = Ink, accent = HotPink, onAccent = Ink),
+    RecapPalette(background = Sky, content = Ink, accent = Midnight, onAccent = Lime)
+)
 
 /** Palettes cycle by page, so neighbouring slides always differ whichever slides are present. */
 internal fun ImmutableList<RecapPalette>.forPage(page: Int): RecapPalette = this[page.mod(size)]

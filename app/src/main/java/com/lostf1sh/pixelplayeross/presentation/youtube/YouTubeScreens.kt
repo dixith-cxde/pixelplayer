@@ -70,7 +70,7 @@ fun rememberYouTubeSearch(
     LaunchedEffect(query) { viewModel.onQueryChanged(query) }
     val state by viewModel.search.collectAsStateWithLifecycle()
     val songs = state.data?.songs.orEmpty()
-    val actions = rememberYtSongActions(songs, "YouTube: $query", playerViewModel, viewModel, navController)
+    val actions = rememberYtSongActions(songs, "YouTube: $query", playerViewModel, viewModel, navController, playAsRadio = true)
     YtSongOptionsHost(actions, playerViewModel, viewModel)
     return YouTubeSearchSlot(query, state, actions, viewModel::retrySearch)
 }
@@ -159,19 +159,19 @@ fun YouTubeHomeSection(
                     Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.youtube_refresh))
                 }
             }
-            val quickPickActions = rememberYtSongActions(feed.quickPicks, "Quick picks", playerViewModel, viewModel, navController)
+            val quickPickActions = rememberYtSongActions(feed.quickPicks, "Quick picks", playerViewModel, viewModel, navController, playAsRadio = true)
             YtSongCarousel(feed.quickPicks, quickPickActions)
             YtSongOptionsHost(quickPickActions, playerViewModel, viewModel)
         }
         feed.shelves.forEach { shelf ->
             YtSectionHeader(shelf.title)
-            val shelfActions = rememberYtSongActions(shelf.songs, shelf.title, playerViewModel, viewModel, navController)
+            val shelfActions = rememberYtSongActions(shelf.songs, shelf.title, playerViewModel, viewModel, navController, playAsRadio = true)
             YtSongCarousel(shelf.songs, shelfActions)
             YtSongOptionsHost(shelfActions, playerViewModel, viewModel)
         }
         if (feed.recent.isNotEmpty()) {
             YtSectionHeader(stringResource(R.string.youtube_recent))
-            val recentActions = rememberYtSongActions(feed.recent, "Recent on YouTube", playerViewModel, viewModel, navController)
+            val recentActions = rememberYtSongActions(feed.recent, "Recent on YouTube", playerViewModel, viewModel, navController, playAsRadio = true)
             YtSongCarousel(feed.recent, recentActions)
             YtSongOptionsHost(recentActions, playerViewModel, viewModel)
         }

@@ -48,7 +48,7 @@
     <string name="lyrics_fetch_timeout">Connection timed out. Please check your internet connection.</string>
     <string name="lyrics_network_error">Network error. Please check your internet connection.</string>
     <string name="lyrics_server_error">Server error (code %d). Please try again later.</string>
-    <string name="lyrics_remote_disabled">Online lyrics are disabled in settings.</string>
+    <string name="lyrics_remote_disabled">Online lyrics are off. Turn on \"Online lyrics from LRCLIB\" in Settings › Library.</string>
     <string name="found_n_matches_format">Found %d match(es)</string>
     <string name="searched_for_x_format">Searched for \"%s\"</string>
     <string name="searching_lyrics">Searching for lyrics…</string>
@@ -319,6 +319,8 @@
     <string name="youtube_top_songs">Top songs</string>
     <string name="youtube_similar_artists">Fans also like</string>
     <string name="youtube_start_radio">Start radio</string>
+    <string name="youtube_radio_queue_name">Radio: %1$s</string>
+    <string name="youtube_radio_failed">Couldn\'t load a radio for this song</string>
     <string name="youtube_go_to_album">Go to album</string>
     <string name="youtube_go_to_artist">Go to artist</string>
     <string name="youtube_more_options">More options</string>

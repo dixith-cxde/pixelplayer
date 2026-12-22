@@ -24,7 +24,7 @@ class RecapSlidesTest {
     fun `a full year tells every slide in story order`() {
         val slides = buildRecapSlides(recap(), isSoFar = false, artistImages = emptyMap(), canPlayTopSongs = true)
 
-        assertThat(slides.map { it::class }).containsExactly(
+        assertThat(slides.storySlides().map { it::class }).containsExactly(
             RecapSlide.Intro::class,
             RecapSlide.Minutes::class,
             RecapSlide.Months::class,
@@ -37,6 +37,27 @@ class RecapSlidesTest {
             RecapSlide.TopSongs::class,
             RecapSlide.Summary::class
         ).inOrder()
+    }
+
+    @Test
+    fun `quizzes come right before the stat they ask about and point at the leader`() {
+        val slides = buildRecapSlides(recap(), isSoFar = false, artistImages = emptyMap(), canPlayTopSongs = true)
+
+        slides.filterIsInstance<RecapSlide.Quiz>().forEach { quiz ->
+            val next = slides[slides.indexOf(quiz) + 1]
+            when (quiz.kind) {
+                RecapQuizKind.ARTIST -> {
+                    val artists = next as RecapSlide.TopArtists
+                    assertThat(quiz.options[quiz.answerIndex].title).isEqualTo(artists.artists.first().name)
+                }
+                RecapQuizKind.SONG -> {
+                    val songs = next as RecapSlide.TopSongs
+                    assertThat(quiz.options[quiz.answerIndex].title).isEqualTo(songs.songs.first().title)
+                }
+                RecapQuizKind.MINUTES -> assertThat(next).isInstanceOf(RecapSlide.Minutes::class.java)
+            }
+            assertThat(quiz.options.map { it.title to it.minutes }).containsNoDuplicates()
+        }
     }
 
     @Test
@@ -58,7 +79,7 @@ class RecapSlidesTest {
 
         val slides = buildRecapSlides(bare, isSoFar = true, artistImages = emptyMap(), canPlayTopSongs = false)
 
-        assertThat(slides.map { it::class }).containsExactly(
+        assertThat(slides.storySlides().map { it::class }).containsExactly(
             RecapSlide.Intro::class,
             RecapSlide.Minutes::class,
             RecapSlide.Summary::class
@@ -285,4 +306,7 @@ class RecapSlidesTest {
 
     private fun genre(name: String, durationMs: Long) =
         GenrePlaybackSummary(genre = name, totalDurationMs = durationMs, playCount = 10, uniqueArtists = 2)
+
+    /** The fixed story without the optional quiz and taste pages. */
+    private fun List<RecapSlide>.storySlides() = filterNot { it is RecapSlide.Quiz || it is RecapSlide.Taste }
 }

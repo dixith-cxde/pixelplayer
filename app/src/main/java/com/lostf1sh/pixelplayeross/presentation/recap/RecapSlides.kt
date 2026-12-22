@@ -116,7 +116,9 @@ internal fun RecapSlideContent(
     contentPadding: PaddingValues,
     scrollState: ScrollState,
     summaryActions: RecapSummaryActions,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    quizAnswer: Int? = null,
+    onQuizAnswer: (Int) -> Unit = {}
 ) {
     // Decorations bleed off the slide's edges; keep them out of the neighbouring pages.
     Box(modifier = modifier.fillMaxSize().clipToBounds()) {
@@ -132,6 +134,10 @@ internal fun RecapSlideContent(
             is RecapSlide.TopArtists -> ArtistsSlide(slide, palette, reveal, isActive, contentPadding, scrollState)
             is RecapSlide.TopSongs -> SongsSlide(slide, palette, reveal, isActive, contentPadding, scrollState)
             is RecapSlide.Summary -> RecapSummarySlide(slide, palette, reveal, contentPadding, scrollState, summaryActions)
+            is RecapSlide.Quiz -> RecapQuizSlide(
+                slide, palette, reveal, isActive, contentPadding, scrollState, quizAnswer, onQuizAnswer
+            )
+            is RecapSlide.Taste -> RecapTasteSlide(slide, palette, reveal, isActive, contentPadding, scrollState)
         }
     }
 }
@@ -302,6 +308,25 @@ private fun MinutesSlide(
                     value = activeDays,
                     color = palette.content,
                     modifier = Modifier.weight(1f)
+                )
+            }
+            if (slide.youtubeShare > 0f) {
+                val percent = remember(locale) { NumberFormat.getPercentInstance(locale) }
+                Spacer(Modifier.height(12.dp))
+                RecapStatTile(
+                    label = stringResource(R.string.recap_minutes_sources),
+                    value = stringResource(
+                        R.string.recap_minutes_youtube_share,
+                        percent.format(slide.youtubeShare.toDouble())
+                    ),
+                    detail = stringResource(
+                        R.string.recap_minutes_library_share,
+                        percent.format((1f - slide.youtubeShare).toDouble())
+                    ),
+                    color = palette.content,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .recapReveal(reveal, order = 5)
                 )
             }
         }
@@ -536,6 +561,14 @@ private fun ClockSlide(
                 text = stringResource(R.string.recap_clock_favorite_day, favoriteDay),
                 color = palette.content,
                 modifier = Modifier.recapReveal(reveal, order = 5)
+            )
+        }
+        slide.peakHour?.let { hour ->
+            Spacer(Modifier.height(8.dp))
+            RecapChip(
+                text = stringResource(R.string.recap_clock_peak_hour, hourLabels[hour]),
+                color = palette.content,
+                modifier = Modifier.recapReveal(reveal, order = 6)
             )
         }
     }

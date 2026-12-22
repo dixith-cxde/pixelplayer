@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -66,6 +67,11 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -170,6 +176,19 @@ fun RecapScreen(
                         }
                     }
                 },
+                onShareCard = { layer, key, stamp ->
+                    scope.launch {
+                        try {
+                            if (!layer.hasContent) error("Card $key has not been drawn yet")
+                            shareRecapImage(context, layer, state.model.year, cardKey = key, stamp = stamp)
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (throwable: Exception) {
+                            Timber.e(throwable, "Failed to share recap card %s", key)
+                            Toast.makeText(context, shareFailed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
                 onPlayTopSongs = {
                     val queue = recapViewModel.topSongsQueue
                     if (queue.isNotEmpty()) {
@@ -189,6 +208,7 @@ private fun RecapStory(
     model: RecapUiModel,
     onClose: () -> Unit,
     onShare: (GraphicsLayer) -> Unit,
+    onShareCard: (GraphicsLayer, String, RecapCardStamp) -> Unit,
     onPlayTopSongs: () -> Unit
 ) {
     val slides = model.slides
@@ -205,6 +225,10 @@ private fun RecapStory(
     val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
 
     var isHeld by remember { mutableStateOf(false) }
+    // Picked option per quiz slide key. An open quiz holds the timer until it is answered.
+    var quizAnswers by rememberSaveable { mutableStateOf(HashMap<String, Int>()) }
+    // What each composed page last drew, for sharing it as an image. Not state: only read on tap.
+    val pageLayers = remember { HashMap<Int, GraphicsLayer>() }
     var isPausedByUser by rememberSaveable { mutableStateOf(false) }
     val progress = remember { Animatable(0f) }
     // The timer's move to the next slide, kept so pausing or leaving the app can stop it mid-way.
@@ -232,7 +256,8 @@ private fun RecapStory(
                     isPausedByUser ||
                     !lifecycleState.isAtLeast(Lifecycle.State.RESUMED) ||
                     pagerState.isScrollInProgress ||
-                    slideScrollStates[page].isScrollInProgress
+                    slideScrollStates[page].isScrollInProgress ||
+                    slides.getOrNull(page).let { it is RecapSlide.Quiz && it.key !in quizAnswers }
             }
                 .distinctUntilChanged()
                 .collectLatest { blocked ->
@@ -280,6 +305,8 @@ private fun RecapStory(
     val nextLabel = stringResource(R.string.recap_action_next_slide)
     val previousLabel = stringResource(R.string.recap_action_previous_slide)
     val safeDrawing = WindowInsets.safeDrawing.asPaddingValues()
+    val density = LocalDensity.current
+    val brandText = stringResource(R.string.recap_share_brand, model.year)
     val slidePadding = PaddingValues(
         top = safeDrawing.calculateTopPadding() + ChromeHeight,
         bottom = safeDrawing.calculateBottomPadding() + 24.dp
@@ -357,6 +384,12 @@ private fun RecapStory(
                 }
             }
             val isActive = motionEnabled && isResumed && isCurrent && pagerState.settledPage == page
+            val pageLayer = rememberGraphicsLayer()
+            DisposableEffect(page, pageLayer) {
+                pageLayers[page] = pageLayer
+                onDispose { if (pageLayers[page] === pageLayer) pageLayers.remove(page) }
+            }
+            val slideKey = slides[page].key
             CompositionLocalProvider(LocalContentColor provides palette.content) {
                 RecapSlideContent(
                     slide = slides[page],
@@ -365,7 +398,16 @@ private fun RecapStory(
                     isActive = isActive,
                     contentPadding = slidePadding,
                     scrollState = slideScrollStates[page],
-                    summaryActions = summaryActions
+                    summaryActions = summaryActions,
+                    quizAnswer = quizAnswers[slideKey],
+                    onQuizAnswer = { choice ->
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        quizAnswers = HashMap(quizAnswers).apply { put(slideKey, choice) }
+                    },
+                    modifier = Modifier.drawWithContent {
+                        pageLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(pageLayer)
+                    }
                 )
             }
         }
@@ -379,6 +421,25 @@ private fun RecapStory(
             isPaused = isPausedByUser,
             onTogglePause = { isPausedByUser = !isPausedByUser },
             onClose = onClose,
+            onShareCard = {
+                val page = pagerState.settledPage
+                val layer = pageLayers[page]
+                if (layer != null) {
+                    val palette = palettes.forPage(page)
+                    onShareCard(
+                        layer,
+                        slides[page].key,
+                        RecapCardStamp(
+                            background = palette.background.toArgb(),
+                            ink = palette.content.toArgb(),
+                            brand = brandText,
+                            brandBaselinePx = with(density) { (safeDrawing.calculateTopPadding() + 40.dp).toPx() },
+                            brandStartPx = with(density) { RecapGutter.toPx() },
+                            brandSizePx = with(density) { 15.dp.toPx() }
+                        )
+                    )
+                }
+            },
             modifier = Modifier.align(Alignment.TopCenter)
         )
     }
@@ -395,6 +456,7 @@ private fun RecapChrome(
     isPaused: Boolean,
     onTogglePause: () -> Unit,
     onClose: () -> Unit,
+    onShareCard: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val currentPalette = palettes.forPage(pagerState.currentPage)
@@ -432,6 +494,12 @@ private fun RecapChrome(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val buttonColors = IconButtonDefaults.iconButtonColors(contentColor = tint)
+            IconButton(onClick = onShareCard, colors = buttonColors) {
+                Icon(
+                    imageVector = Icons.Rounded.Share,
+                    contentDescription = stringResource(R.string.recap_cd_share_card)
+                )
+            }
             if (showPauseButton) {
                 IconButton(onClick = onTogglePause, colors = buttonColors) {
                     Icon(

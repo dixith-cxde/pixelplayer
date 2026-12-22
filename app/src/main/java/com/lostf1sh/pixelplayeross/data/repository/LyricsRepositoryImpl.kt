@@ -222,6 +222,13 @@ class LyricsRepositoryImpl @Inject constructor(
         userPreferencesRepository.externalLyricsEnabledFlow.first()
 
     /**
+     * Online lookup is allowed for [song]: the setting is on, or the song is streamed from YouTube
+     * (it is online already, so looking up its lyrics online gives nothing away the stream didn't).
+     */
+    private suspend fun isExternalLyricsEnabled(song: Song): Boolean =
+        song.contentUriString.startsWith("youtube://") || isExternalLyricsEnabled()
+
+    /**
      * Executes multiple remote search strategies in parallel and returns the first non-empty result set.
      * This keeps search responsive while preserving the existing "first useful strategy wins" behavior.
      */
@@ -384,7 +391,7 @@ class LyricsRepositoryImpl @Inject constructor(
             }
         }
 
-        val remoteLyricsEnabled = isExternalLyricsEnabled()
+        val remoteLyricsEnabled = isExternalLyricsEnabled(song)
         val fetchFromApi: Pair<String, suspend () -> Lyrics?> = "API" to { fetchLyricsFromAPI(song) }
         val fetchFromEmbedded: Pair<String, suspend () -> Lyrics?> = "Embedded" to { loadEmbeddedLyricsFromMetadata(song) }
         val fetchFromLocal: Pair<String, suspend () -> Lyrics?> = "Local" to { findLocalLyricsFile(song) }
@@ -458,7 +465,7 @@ class LyricsRepositoryImpl @Inject constructor(
         try {
             val cleanArtist = song.displayArtist.trim().replace(BRACKETED_QUALIFIER_REGEX, "").trim()
             val cleanTitle = song.title.trim().replace(BRACKETED_QUALIFIER_REGEX, "").trim()
-            val simplifiedArtist = cleanArtist.split(" feat.", " ft.", " featuring", " & ", " , ").first().trim()
+            val simplifiedArtist = cleanArtist.split(" feat.", " ft.", " featuring", " & ", " , ", ", ").first().trim()
             val simplifiedTitle = cleanTitle.split(" feat.", " ft.", " featuring", " (").first().trim()
             val useSimplifiedStrategy =
                 simplifiedArtist != cleanArtist || simplifiedTitle != cleanTitle
@@ -1169,7 +1176,7 @@ class LyricsRepositoryImpl @Inject constructor(
                 return@withContext Result.success(stored)
             }
 
-            if (!isExternalLyricsEnabled()) {
+            if (!isExternalLyricsEnabled(song)) {
                 return@withContext Result.failure(LyricsException(context.getString(R.string.lyrics_remote_disabled)))
             }
 
@@ -1259,7 +1266,7 @@ class LyricsRepositoryImpl @Inject constructor(
 
     override suspend fun searchRemote(song: Song): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
         try {
-            if (!isExternalLyricsEnabled()) {
+            if (!isExternalLyricsEnabled(song)) {
                 return@withContext Result.failure(LyricsException(context.getString(R.string.lyrics_remote_disabled)))
             }
 

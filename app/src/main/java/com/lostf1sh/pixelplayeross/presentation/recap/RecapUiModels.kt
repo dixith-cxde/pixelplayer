@@ -9,6 +9,9 @@ import com.lostf1sh.pixelplayeross.data.stats.peakIndex
 import com.lostf1sh.pixelplayeross.utils.GenreParser
 import java.time.DayOfWeek
 import java.time.LocalDate
+import kotlin.math.abs
+import kotlin.math.roundToLong
+import kotlin.random.Random
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 
@@ -81,7 +84,9 @@ sealed interface RecapSlide {
         val year: Int,
         val totalMs: Long,
         val activeDays: Int,
-        val averageDailyMs: Long
+        val averageDailyMs: Long,
+        /** Share of listening streamed from YouTube Music, from 0 to 1. */
+        val youtubeShare: Float = 0f
     ) : RecapSlide {
         override val key: String get() = "minutes"
     }
@@ -98,9 +103,29 @@ sealed interface RecapSlide {
         /** Twenty-four entries, midnight first. */
         val hourlyMs: ImmutableList<Long>,
         val personality: ListeningPersonality,
-        val favoriteDay: DayOfWeek?
+        val favoriteDay: DayOfWeek?,
+        /** The hour of the day (0 to 23) with the most listening. */
+        val peakHour: Int?
     ) : RecapSlide {
         override val key: String get() = "clock"
+    }
+
+    /**
+     * A "guess before you see it" page. Answering is optional: tapping past it skips it, but the
+     * story waits on it rather than moving on by itself.
+     */
+    data class Quiz(
+        val kind: RecapQuizKind,
+        val year: Int,
+        val options: ImmutableList<RecapQuizOption>,
+        val answerIndex: Int
+    ) : RecapSlide {
+        override val key: String get() = "quiz_${kind.name.lowercase()}"
+    }
+
+    /** How varied the year's taste was, and the label that sums it up. */
+    data class Taste(val taste: RecapTaste) : RecapSlide {
+        override val key: String get() = "taste"
     }
 
     data class Dedication(
@@ -151,11 +176,40 @@ sealed interface RecapSlide {
         val topGenre: String?,
         val topAlbum: RecapAlbumItem?,
         val personality: ListeningPersonality,
-        val canPlayTopSongs: Boolean
+        val canPlayTopSongs: Boolean,
+        val taste: RecapTaste? = null
     ) : RecapSlide {
         override val key: String get() = "summary"
     }
 }
+
+enum class RecapQuizKind { ARTIST, SONG, MINUTES }
+
+@Immutable
+data class RecapQuizOption(
+    val title: String,
+    val subtitle: String? = null,
+    val artUri: String? = null,
+    /** Set for the minutes quiz, whose options are numbers formatted on screen. */
+    val minutes: Long? = null
+)
+
+/** What the year's spread of genres (or artists, without genre tags) says about the listener. */
+enum class RecapTasteIdentity { DEVOTEE, EXPLORER, SHAPESHIFTER, COMFORT }
+
+@Immutable
+data class RecapTaste(
+    val identity: RecapTasteIdentity,
+    /** True when measured over genres, false when over artists (too few genre tags). */
+    val byGenre: Boolean,
+    /** The leading genre or artist. */
+    val leader: String,
+    /** The leader's share of listening, from 0 to 1. */
+    val leaderShare: Float,
+    /** 0 (one thing on repeat) to 100 (all over the map). */
+    val varietyScore: Int,
+    val artistCount: Int
+)
 
 /**
  * The story for [recap]: intro, minutes and summary always, every other slide only when it has
@@ -169,7 +223,8 @@ internal fun buildRecapSlides(
     recap: ListeningRecap,
     isSoFar: Boolean,
     artistImages: Map<String, String>,
-    canPlayTopSongs: Boolean
+    canPlayTopSongs: Boolean,
+    youtubeShare: Float = 0f
 ): List<RecapSlide> {
     val summary = recap.summary
     val totalMs = summary.totalDurationMs
@@ -216,15 +271,21 @@ internal fun buildRecapSlides(
         .take(RECAP_RANKING_SIZE)
         .map { it.toRecapItem() }
 
+    val taste = recapTaste(recap, genres)
+    // Seeded by the year, so the options keep their order when the story is rebuilt.
+    val random = Random(recap.year)
+
     return buildList {
         add(RecapSlide.Intro(year = recap.year, isSoFar = isSoFar))
+        minutesQuiz(recap.year, totalMs, random)?.let(::add)
         add(
             RecapSlide.Minutes(
                 year = recap.year,
                 totalMs = totalMs,
                 activeDays = summary.activeDays,
                 // The Stats year view's own per-day figure, so the two screens agree.
-                averageDailyMs = summary.averageDailyDurationMs
+                averageDailyMs = summary.averageDailyDurationMs,
+                youtubeShare = youtubeShare
             )
         )
         peakIndex(recap.monthlyDurationsMs)?.let { peak ->
@@ -235,7 +296,8 @@ internal fun buildRecapSlides(
                 RecapSlide.Clock(
                     hourlyMs = recap.hourlyDurationsMs.toImmutableList(),
                     personality = recap.personality,
-                    favoriteDay = recap.favoriteDayOfWeek
+                    favoriteDay = recap.favoriteDayOfWeek,
+                    peakHour = peakIndex(recap.hourlyDurationsMs)
                 )
             )
         }
@@ -260,12 +322,27 @@ internal fun buildRecapSlides(
             )
         }
         if (genres.isNotEmpty()) add(RecapSlide.Genres(genres.toImmutableList()))
+        taste?.let { add(RecapSlide.Taste(it)) }
         recap.topDecade?.let { decade -> add(RecapSlide.Decade(decade = decade, share = recap.topDecadeShare)) }
         if (albums.isNotEmpty()) {
             add(RecapSlide.TopAlbums(albums = albums.toImmutableList(), uniqueAlbums = recap.uniqueAlbums))
         }
+        if (artists.size >= QUIZ_MIN_OPTIONS) {
+            add(
+                quiz(RecapQuizKind.ARTIST, recap.year, random, artists.take(QUIZ_MAX_OPTIONS).map {
+                    RecapQuizOption(title = it.name, artUri = it.imageUri)
+                })
+            )
+        }
         if (artists.isNotEmpty()) {
             add(RecapSlide.TopArtists(artists = artists.toImmutableList(), uniqueArtists = recap.uniqueArtists))
+        }
+        if (songs.size >= QUIZ_MIN_OPTIONS) {
+            add(
+                quiz(RecapQuizKind.SONG, recap.year, random, songs.take(QUIZ_MAX_OPTIONS).map {
+                    RecapQuizOption(title = it.title, subtitle = it.artist, artUri = it.artUri)
+                })
+            )
         }
         if (songs.isNotEmpty()) {
             add(RecapSlide.TopSongs(songs = songs.toImmutableList(), uniqueSongs = summary.uniqueSongs))
@@ -280,7 +357,8 @@ internal fun buildRecapSlides(
                 topGenre = genres.firstOrNull()?.name,
                 topAlbum = albums.firstOrNull(),
                 personality = recap.personality,
-                canPlayTopSongs = canPlayTopSongs
+                canPlayTopSongs = canPlayTopSongs,
+                taste = taste
             )
         )
     }
@@ -298,3 +376,103 @@ private fun SongPlaybackSummary.toRecapItem() = RecapSongItem(
 /** Null for a blank tag or the repository's own fallback name. */
 private fun String.displayableArtist(): String? =
     takeIf { it.isNotBlank() && it != PlaybackStatsRepository.UNKNOWN_ARTIST }
+
+private const val QUIZ_MIN_OPTIONS = 3
+private const val QUIZ_MAX_OPTIONS = 4
+
+/** A quiz whose right answer is the first of [ranked], shown among the others in random order. */
+private fun quiz(kind: RecapQuizKind, year: Int, random: Random, ranked: List<RecapQuizOption>): RecapSlide.Quiz {
+    val shuffled = ranked.shuffled(random)
+    return RecapSlide.Quiz(
+        kind = kind,
+        year = year,
+        options = shuffled.toImmutableList(),
+        answerIndex = shuffled.indexOf(ranked.first())
+    )
+}
+
+/** "How many minutes?" with the real total (rounded like the others) among two decoys. */
+private fun minutesQuiz(year: Int, totalMs: Long, random: Random): RecapSlide.Quiz? {
+    val minutes = recapListenedMinutes(totalMs)
+    if (minutes < 60) return null
+    val real = roundForQuiz(minutes)
+    val decoys = listOf(0.45, 0.7, 1.5, 2.2)
+        .map { roundForQuiz((minutes * it).roundToLong()) }
+        .filter { it != real && abs(it - real) > real / 10 }
+        .distinct()
+        .shuffled(random)
+        .take(2)
+    if (decoys.size < 2) return null
+    val options = (decoys + real).sorted().map { RecapQuizOption(title = "", minutes = it) }
+    return RecapSlide.Quiz(
+        kind = RecapQuizKind.MINUTES,
+        year = year,
+        options = options.toImmutableList(),
+        answerIndex = options.indexOfFirst { it.minutes == real }
+    )
+}
+
+/** Two significant figures, so the right answer does not stand out by being the only exact one. */
+private fun roundForQuiz(value: Long): Long {
+    if (value < 100) return value
+    var step = 1L
+    while (value / step >= 100) step *= 10
+    return ((value + step / 2) / step) * step
+}
+
+/**
+ * The year's taste, from genre shares when genre tags cover enough of the listening (YouTube
+ * songs have none), else from artist shares. Variety is the inverse Simpson index (how many
+ * equally loved genres or artists the spread is worth) scaled to 0..100.
+ */
+private fun recapTaste(recap: ListeningRecap, genres: List<RecapGenreItem>): RecapTaste? {
+    val summary = recap.summary
+    val totalMs = summary.totalDurationMs.takeIf { it > 0L } ?: return null
+    val untaggedMs = summary.topGenres
+        .filter { it.genre == PlaybackStatsRepository.UNKNOWN_GENRE || GenreParser.isSourcePlaceholder(it.genre) }
+        .sumOf { it.totalDurationMs }
+    val taggedMs = (totalMs - untaggedMs).coerceAtLeast(0L)
+    val byGenre = genres.isNotEmpty() && taggedMs >= totalMs * 0.4
+
+    val leader: String
+    val durations: List<Long>
+    val restMs: Long
+    val restSpread: Int
+    val cap: Float
+    if (byGenre) {
+        val genreDurations = genres.map { it.durationMs }
+        leader = genres.first().name
+        durations = genreDurations
+        restMs = (taggedMs - genreDurations.sum()).coerceAtLeast(0L)
+        restSpread = 4
+        cap = 8f
+    } else {
+        val artists = summary.topArtists
+            .filter { it.artist != PlaybackStatsRepository.UNKNOWN_ARTIST && it.totalDurationMs > 0L }
+        if (artists.isEmpty()) return null
+        leader = artists.first().artist
+        durations = artists.map { it.totalDurationMs }
+        restMs = (totalMs - durations.sum()).coerceAtLeast(0L)
+        restSpread = (recap.uniqueArtists - artists.size).coerceIn(1, 25)
+        cap = 15f
+    }
+    val whole = (durations.sum() + restMs).toDouble().takeIf { it > 0.0 } ?: return null
+    val shares = durations.map { it / whole } + List(if (restMs > 0L) restSpread else 0) { restMs / whole / restSpread }
+    val effective = 1.0 / shares.sumOf { it * it }
+    val variety = ((effective - 1.0) / (cap - 1.0)).coerceIn(0.0, 1.0)
+    val leaderShare = (durations.first() / whole).toFloat()
+    val identity = when {
+        leaderShare >= 0.45f -> RecapTasteIdentity.DEVOTEE
+        variety >= 0.6 -> RecapTasteIdentity.EXPLORER
+        variety >= 0.3 -> RecapTasteIdentity.SHAPESHIFTER
+        else -> RecapTasteIdentity.COMFORT
+    }
+    return RecapTaste(
+        identity = identity,
+        byGenre = byGenre,
+        leader = leader,
+        leaderShare = leaderShare,
+        varietyScore = (variety * 100).roundToLong().toInt(),
+        artistCount = recap.uniqueArtists
+    )
+}

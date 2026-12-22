@@ -121,4 +121,51 @@
     <string name="recap_play_top_songs">Play top songs</string>
     <string name="recap_top_songs_queue_name">Top songs of %1$d</string>
     <string name="recap_replay">Watch again</string>
+
+    <!-- Sharing any story card -->
+    <string name="recap_cd_share_card">Share this card</string>
+    <!-- Small brand line stamped on shared cards. %1$d is the year. -->
+    <string name="recap_share_brand" tools:ignore="PluralsCandidate">PIXELPLAYER RECAP %1$d</string>
+
+    <!-- Listening sources. %1$s is a percentage. -->
+    <string name="recap_minutes_sources">Where it played from</string>
+    <string name="recap_minutes_youtube_share">%1$s YouTube Music</string>
+    <string name="recap_minutes_library_share">%1$s from your library</string>
+    <!-- %1$s is an hour of the day, e.g. "10 PM". -->
+    <string name="recap_clock_peak_hour">Peak hour: %1$s</string>
+
+    <!-- Quiz slides. %1$d is the year. -->
+    <string name="recap_quiz_kicker">Quick quiz</string>
+    <string name="recap_quiz_artist_question" tools:ignore="PluralsCandidate">Who was your #1 artist of %1$d?</string>
+    <string name="recap_quiz_song_question" tools:ignore="PluralsCandidate">Which song did you play the most in %1$d?</string>
+    <string name="recap_quiz_minutes_question" tools:ignore="PluralsCandidate">How many minutes of music did you play in %1$d?</string>
+    <!-- %1$s is a formatted number of minutes. -->
+    <string name="recap_quiz_minutes_option">About %1$s minutes</string>
+    <string name="recap_quiz_hint">Take your best guess. Tap the edge to skip.</string>
+    <string name="recap_quiz_right">Nailed it!</string>
+    <string name="recap_quiz_wrong">Plot twist!</string>
+    <string name="recap_quiz_right_detail">You really know your own taste.</string>
+    <!-- %1$s is the right answer. -->
+    <string name="recap_quiz_answer">The answer: %1$s</string>
+    <string name="recap_cd_quiz_correct">Right answer</string>
+    <string name="recap_cd_quiz_your_pick">Your pick</string>
+
+    <!-- Taste identity. %1$s is a genre or artist name, %2$s a percentage. -->
+    <string name="recap_taste_kicker">Your taste identity</string>
+    <string name="recap_taste_devotee_genre">Certified %1$s devotee</string>
+    <string name="recap_taste_devotee_genre_desc">%1$s made up %2$s of your listening. You know exactly what you like.</string>
+    <string name="recap_taste_devotee_artist">%1$s superfan</string>
+    <string name="recap_taste_devotee_artist_desc">%1$s took %2$s of your listening. Loyalty level: legendary.</string>
+    <string name="recap_taste_explorer_genre">Genre nomad</string>
+    <string name="recap_taste_explorer_artist">Sound explorer</string>
+    <string name="recap_taste_explorer_desc">You never stayed in one lane. Your year sounded like a world tour.</string>
+    <string name="recap_taste_shapeshifter">Mood shapeshifter</string>
+    <string name="recap_taste_shapeshifter_desc">A few favourite lanes, and you switched between them with the mood.</string>
+    <string name="recap_taste_comfort">Comfort-zone royalty</string>
+    <string name="recap_taste_comfort_desc">You found your sound with %1$s and kept it on repeat.</string>
+    <string name="recap_taste_variety">Taste variety</string>
+    <string name="recap_taste_artists">Artists played</string>
+    <string name="recap_summary_taste">Taste identity</string>
+    <!-- %1$d is a score out of 100. -->
+    <string name="recap_summary_variety">%1$d/100 variety</string>
 </resources>

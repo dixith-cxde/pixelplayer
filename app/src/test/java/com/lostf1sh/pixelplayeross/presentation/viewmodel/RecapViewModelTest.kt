@@ -210,6 +210,8 @@ class RecapViewModelTest {
         playbackStatsRepository = playbackStatsRepository,
         musicRepository = musicRepository,
         artistImageRepository = artistImageRepository,
+        youTubeSongCatalog = mockk(relaxed = true),
+        youTubeListenStore = mockk(relaxed = true),
         dispatchers = dispatchers
     )
 
