@@ -116,10 +116,10 @@
     <string name="could_not_find_artist">Could not find the artist</string>
     <string name="no_valid_songs">No valid songs found to play</string>
 
-    <string name="glance_widget_description">Responsive widget that adapts to its size</string>
-    <string name="widget_bar_4x1_desc">Compact player bar</string>
-    <string name="widget_control_4x2_desc">Full controls with shuffle and repeat</string>
-    <string name="widget_grid_2x2_desc">Minimalist square player</string>
+    <string name="glance_widget_description">Now playing record. Resize it for title and skip buttons.</string>
+    <string name="widget_nothing_playing">Nothing playing</string>
+    <string name="widget_like">Like</string>
+    <string name="widget_unlike">Remove like</string>
 
     <string name="playlist_none_to_share">No playlists to share</string>
     <string name="playlist_share_chooser_title">Share playlists</string>

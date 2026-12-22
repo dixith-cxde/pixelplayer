@@ -3,11 +3,16 @@ package com.lostf1sh.pixelplayeross.ui.glancewidget
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
@@ -17,13 +22,13 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.currentState
@@ -33,7 +38,6 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -42,33 +46,29 @@ import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
-import com.lostf1sh.pixelplayeross.MainActivity
-import com.lostf1sh.pixelplayeross.data.model.PlayerInfo
-import com.lostf1sh.pixelplayeross.R
-import androidx.core.graphics.scale
 import androidx.glance.unit.ColorProvider
-import com.lostf1sh.pixelplayeross.data.model.QueueItem
-import com.lostf1sh.pixelplayeross.utils.createScalableBackgroundBitmap
-import java.util.Locale
+import com.lostf1sh.pixelplayeross.MainActivity
+import com.lostf1sh.pixelplayeross.R
+import com.lostf1sh.pixelplayeross.data.model.PlayerInfo
 import timber.log.Timber
 
+/**
+ * The app's one home screen widget: a round "record" of the current song's
+ * artwork, with play/pause and like buttons sitting on its edge.
+ *
+ * - Square sizes (2x2 and up) show only the record.
+ * - Wide sizes add title, artist and skip buttons beside it on a pill card.
+ * - Tall sizes add title and artist under it on a card.
+ *
+ * Shapes come from oval/rounded drawables and a pre-cropped circular bitmap,
+ * not from cornerRadius, so they stay round on Android 11 too.
+ *
+ * MusicService writes [PlayerInfo] into the widget state on every song,
+ * play/pause, like and artwork change, so the widget follows playback on its own.
+ */
 class PixelPlayerGlanceWidget : GlanceAppWidget() {
-
-    companion object {
-        private val VERY_THIN_LAYOUT_SIZE = DpSize(width = 200.dp, height = 60.dp)
-        private val THIN_LAYOUT_SIZE = DpSize(width = 250.dp, height = 80.dp)
-        private val SMALL_HORIZONTAL_LAYOUT_SIZE = DpSize(width = 110.dp, height = 60.dp)
-        private val ONE_BY_ONE_LAYOUT_SIZE = DpSize(width = 110.dp, height = 110.dp)
-        private val GABE_LAYOUT_SIZE = DpSize(width = 110.dp, height = 220.dp)
-        private val GABE_TWO_HEIGHT_LAYOUT_SIZE = DpSize(width = 110.dp, height = 200.dp)
-        private val SMALL_LAYOUT_SIZE = DpSize(width = 120.dp, height = 100.dp)
-        private val MEDIUM_LAYOUT_SIZE = DpSize(width = 250.dp, height = 150.dp)
-        private val LARGE_LAYOUT_SIZE = DpSize(width = 300.dp, height = 180.dp)
-        private val EXTRA_LARGE_LAYOUT_SIZE = DpSize(width = 300.dp, height = 220.dp)
-        private val EXTRA_LARGE_PLUS_LAYOUT_SIZE = DpSize(width = 350.dp, height = 260.dp)
-        private val HUGE_LAYOUT_SIZE = DpSize(width = 400.dp, height = 300.dp)
-    }
 
     override val sizeMode = SizeMode.Exact
     override val stateDefinition = PlayerInfoStateDefinition
@@ -76,1303 +76,326 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
             val playerInfo = currentState<PlayerInfo>()
-            val currentSize = LocalSize.current
-
-            Timber.tag("PixelPlayerGlanceWidget")
-                .d("Providing Glance. PlayerInfo: title='${playerInfo.songTitle}', artist='${playerInfo.artistName}', isPlaying=${playerInfo.isPlaying}, hasBitmap=${playerInfo.albumArtBitmapData != null}, progress=${playerInfo.currentPositionMs}/${playerInfo.totalDurationMs}")
-
-            // themeColors is null when there is no palette (nothing playing, or no
-            // artwork), in which case the regular dynamic Glance theme applies.
             val albumColors = remember(playerInfo.themeColors) {
                 playerInfo.themeColors?.toGlanceColorProviders()
             }
             if (albumColors != null) {
-                GlanceTheme(colors = albumColors) {
-                    WidgetUi(playerInfo = playerInfo, size = currentSize, context = context)
-                }
+                GlanceTheme(colors = albumColors) { NowPlaying(playerInfo) }
             } else {
-                GlanceTheme {
-                    WidgetUi(playerInfo = playerInfo, size = currentSize, context = context)
-                }
+                GlanceTheme { NowPlaying(playerInfo) }
             }
-        }
-    }
-
-    @Composable
-    private fun WidgetUi(
-        playerInfo: PlayerInfo,
-        size: DpSize,
-        context: Context
-    ) {
-        val title = playerInfo.songTitle.ifEmpty { context.getString(R.string.app_name) }
-        val artist = playerInfo.artistName.ifEmpty { context.getString(R.string.widget_tap_to_open) }
-        val isPlaying = playerInfo.isPlaying
-        val isFavorite = playerInfo.isFavorite
-        val albumArtBitmapData = playerInfo.albumArtBitmapData
-        val albumArtUri = playerInfo.albumArtUri
-
-        Timber.tag("PixelPlayerGlanceWidget")
-            .d("WidgetUi: PlayerInfo received. Title: $title, Artist: $artist, HasBitmapData: ${albumArtBitmapData != null}, BitmapDataSize: ${albumArtBitmapData?.size ?: "N/A"}")
-
-        val actualBackgroundColor = GlanceTheme.colors.surface
-        val onBackgroundColor = GlanceTheme.colors.onSurface
-
-        val baseModifier = GlanceModifier
-            .fillMaxSize()
-            .clickable(actionStartActivity<MainActivity>())
-
-        Box(
-            GlanceModifier.fillMaxSize()
-        ) {
-            val isOneColumn = size.width < SMALL_LAYOUT_SIZE.width
-            val isSmallHeight = size.height < SMALL_LAYOUT_SIZE.height
-
-            if (isOneColumn) {
-                when {
-                    size.height <= ONE_BY_ONE_LAYOUT_SIZE.height -> OneByOneWidgetLayout(
-                        modifier = baseModifier,
-                        backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 60.dp,
-                        isPlaying = isPlaying
-                    )
-                    size.height <= GABE_TWO_HEIGHT_LAYOUT_SIZE.height -> GabeTwoHeightWidgetLayout(
-                        modifier = baseModifier,
-                        backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 60.dp,
-                        albumArtBitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        isPlaying = isPlaying,
-                        context = context
-                    )
-                    else -> GabeWidgetLayout(
-                        modifier = baseModifier,
-                        backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 360.dp,
-                        albumArtBitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        isPlaying = isPlaying,
-                        context = context
-                    )
-                }
-            } else if (isSmallHeight) {
-                when {
-                    size.width < VERY_THIN_LAYOUT_SIZE.width -> SmallHorizontalWidgetLayout(
-                        modifier = baseModifier,
-                        backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 60.dp,
-                        albumArtBitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        isPlaying = isPlaying,
-                        context = context
-                    )
-                    size.width < THIN_LAYOUT_SIZE.width -> VeryThinWidgetLayout(
-                        modifier = baseModifier,
-                        title = title,
-                        artist = artist,
-                        albumArtBitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        isPlaying = isPlaying,
-                        textColor = onBackgroundColor,
-                        context = context,
-                        backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 60.dp
-                    )
-                    else -> ThinWidgetLayout(
-                        modifier = baseModifier,
-                        backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 60.dp,
-                        title = title,
-                        artist = artist,
-                        albumArtBitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        isPlaying = isPlaying,
-                        textColor = onBackgroundColor,
-                        context = context
-                    )
-                }
-            } else {
-                when {
-                    size.width < MEDIUM_LAYOUT_SIZE.width || size.height < MEDIUM_LAYOUT_SIZE.height -> SmallWidgetLayout(
-                        modifier = baseModifier,
-                        backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 28.dp,
-                        albumArtBitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        isPlaying = isPlaying,
-                        context = context
-                    )
-                    size.width < LARGE_LAYOUT_SIZE.width || size.height < LARGE_LAYOUT_SIZE.height -> MediumWidgetLayout(
-                        modifier = baseModifier,
-                        title = title,
-                        artist = artist,
-                        albumArtBitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        isPlaying = isPlaying,
-                        textColor = onBackgroundColor,
-                        context = context,
-                        backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 28.dp
-                    )
-                    size.width < EXTRA_LARGE_LAYOUT_SIZE.width || size.height < EXTRA_LARGE_LAYOUT_SIZE.height -> LargeWidgetLayout(
-                        modifier = baseModifier,
-                        title = title,
-                        artist = artist,
-                        albumArtBitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 28.dp,
-                        isPlaying = isPlaying,
-                        isFavorite = isFavorite,
-                        textColor = onBackgroundColor,
-                        context = context
-                    )
-                    else -> ExtraLargeWidgetLayout(
-                        modifier = baseModifier,
-                        title = title,
-                        artist = artist,
-                        albumArtBitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        isPlaying = isPlaying,
-                        backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 28.dp,
-                        textColor = onBackgroundColor,
-                        context = context,
-                        queue = playerInfo.queue
-                    )
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun VeryThinWidgetLayout(
-        modifier: GlanceModifier,
-        title: String,
-        backgroundColor: ColorProvider,
-        bgCornerRadius: Dp,
-        artist: String,
-        albumArtBitmapData: ByteArray?,
-        albumArtUri: String?,
-        isPlaying: Boolean,
-        textColor: ColorProvider,
-        context: Context
-    ) {
-        val secondaryColor = GlanceTheme.colors.secondaryContainer
-        val onSecondaryColor = GlanceTheme.colors.onSecondaryContainer
-        val primaryContainerColor = GlanceTheme.colors.primaryContainer
-        val onPrimaryContainerColor = GlanceTheme.colors.onPrimaryContainer
-        val size = LocalSize.current
-        val albumArtSize = size.height - 32.dp
-
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(bgCornerRadius)
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .cornerRadius(bgCornerRadius),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalAlignment = Alignment.Horizontal.CenterHorizontally
-            ) {
-
-                AlbumArtImageGlance(
-                    modifier = GlanceModifier
-                        .size(albumArtSize),
-                    bitmapData = albumArtBitmapData,
-                    albumArtUri = albumArtUri,
-                    context = context,
-                    cornerRadius = bgCornerRadius
-                )
-                Spacer(GlanceModifier.width(10.dp))
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(text = title, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor), maxLines = 1)
-                    if (artist.isNotEmpty() && artist != context.getString(R.string.widget_tap_to_open)) {
-                        Text(text = artist, style = TextStyle(fontSize = 14.sp, color = textColor), maxLines = 1)
-                    }
-                }
-                Spacer(GlanceModifier.width(8.dp))
-                PlayPauseButtonGlance(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .size(48.dp, 48.dp)
-                        .fillMaxHeight(),
-                    backgroundColor = primaryContainerColor,
-                    iconColor = onPrimaryContainerColor,
-                    isPlaying = isPlaying,
-                    iconSize = 26.dp,
-                    cornerRadius = 10.dp
-                )
-                Spacer(GlanceModifier.width(10.dp))
-                NextButtonGlance(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .size(48.dp, 48.dp)
-                        .fillMaxHeight(),
-                    iconColor = onSecondaryColor,
-                    iconSize = 26.dp,
-                    backgroundColor = secondaryColor,
-                    cornerRadius = 10.dp
-                )
-            }
-        }
-    }
-
-
-    @Composable
-    fun ThinWidgetLayout(
-        modifier: GlanceModifier,
-        backgroundColor: ColorProvider,
-        bgCornerRadius: Dp,
-        title: String,
-        artist: String,
-        albumArtBitmapData: ByteArray?,
-        albumArtUri: String?,
-        isPlaying: Boolean,
-        textColor: ColorProvider,
-        context: Context
-    ) {
-        val secondaryColor = GlanceTheme.colors.secondaryContainer
-        val onSecondaryColor = GlanceTheme.colors.onSecondaryContainer
-        val primaryContainerColor = GlanceTheme.colors.primaryContainer
-        val onPrimaryContainerColor = GlanceTheme.colors.onPrimaryContainer
-        val size = LocalSize.current
-        val albumArtSize = size.height - 32.dp
-
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(bgCornerRadius)
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .cornerRadius(bgCornerRadius)
-                ,
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalAlignment = Alignment.Horizontal.CenterHorizontally
-            ) {
-
-                AlbumArtImageGlance(
-                    modifier = GlanceModifier
-                        .size(albumArtSize),
-                    bitmapData = albumArtBitmapData,
-                    albumArtUri = albumArtUri,
-                    context = context,
-                    cornerRadius = bgCornerRadius
-                )
-                Spacer(GlanceModifier.width(14.dp))
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(text = title, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor), maxLines = 1)
-                    if (artist.isNotEmpty() && artist != context.getString(R.string.widget_tap_to_open)) {
-                        Text(text = artist, style = TextStyle(fontSize = 14.sp, color = textColor), maxLines = 1)
-                    }
-                }
-                Spacer(GlanceModifier.width(8.dp))
-                PlayPauseButtonGlance(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .size(48.dp, 48.dp)
-                        .fillMaxHeight(),
-                    backgroundColor = primaryContainerColor,
-                    iconColor = onPrimaryContainerColor,
-                    isPlaying = isPlaying,
-                    iconSize = 26.dp,
-                    cornerRadius = 10.dp
-                )
-                Spacer(GlanceModifier.width(10.dp))
-                NextButtonGlance(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .size(48.dp, 48.dp)
-                        .fillMaxHeight(),
-                    iconColor = onSecondaryColor,
-                    iconSize = 26.dp,
-                    backgroundColor = secondaryColor,
-                    cornerRadius = 10.dp
-                )
-            }
-        }
-    }
-
-    @Composable
-    fun GabeTwoHeightWidgetLayout(
-        modifier: GlanceModifier,
-        backgroundColor: ColorProvider,
-        bgCornerRadius: Dp,
-        albumArtBitmapData: ByteArray?,
-        albumArtUri: String?,
-        isPlaying: Boolean,
-        context: Context
-    ) {
-        val secondaryColor = GlanceTheme.colors.secondaryContainer
-        val onSecondaryColor = GlanceTheme.colors.onSecondaryContainer
-        val primaryContainerColor = GlanceTheme.colors.primaryContainer
-        val onPrimaryContainerColor = GlanceTheme.colors.onPrimaryContainer
-
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(bgCornerRadius)
-                .padding(16.dp)
-        ) {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalAlignment = Alignment.Vertical.CenterVertically
-            ) {
-
-                AlbumArtImageGlance(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .height(48.dp)
-                    ,
-                    bitmapData = albumArtBitmapData,
-                    albumArtUri = albumArtUri,
-                    context = context,
-                    cornerRadius = 64.dp
-                )
-                Spacer(GlanceModifier.height(14.dp))
-                Column(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .cornerRadius(bgCornerRadius)
-                ) {
-                    PlayPauseButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxWidth(),
-                        backgroundColor = primaryContainerColor,
-                        iconColor = onPrimaryContainerColor,
-                        isPlaying = isPlaying,
-                        iconSize = 26.dp,
-                        cornerRadius = 10.dp
-                    )
-                    Spacer(GlanceModifier.height(10.dp))
-                    NextButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxWidth(),
-                        iconColor = onSecondaryColor,
-                        iconSize = 26.dp,
-                        backgroundColor = secondaryColor,
-                        cornerRadius = 10.dp
-                    )
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun GabeWidgetLayout(
-        modifier: GlanceModifier,
-        backgroundColor: ColorProvider,
-        bgCornerRadius: Dp,
-        albumArtBitmapData: ByteArray?,
-        albumArtUri: String?,
-        isPlaying: Boolean,
-        context: Context
-    ) {
-        val secondaryColor = GlanceTheme.colors.secondaryContainer
-        val onSecondaryColor = GlanceTheme.colors.onSecondaryContainer
-        val primaryContainerColor = GlanceTheme.colors.primaryContainer
-        val onPrimaryContainerColor = GlanceTheme.colors.onPrimaryContainer
-
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(bgCornerRadius)
-                .padding(16.dp)
-        ) {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalAlignment = Alignment.Vertical.CenterVertically
-            ) {
-                AlbumArtImageGlance(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    bitmapData = albumArtBitmapData,
-                    albumArtUri = albumArtUri,
-                    context = context,
-                    cornerRadius = 64.dp
-                )
-                Spacer(GlanceModifier.height(14.dp))
-                Column(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .cornerRadius(bgCornerRadius)
-                ) {
-                    PreviousButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxWidth(),
-                        iconColor = onSecondaryColor,
-                        iconSize = 26.dp,
-                        backgroundColor = secondaryColor,
-                        cornerRadius = 10.dp
-                    )
-                    Spacer(GlanceModifier.height(10.dp))
-                    PlayPauseButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxWidth(),
-                        backgroundColor = primaryContainerColor,
-                        iconColor = onPrimaryContainerColor,
-                        isPlaying = isPlaying,
-                        iconSize = 26.dp,
-                        cornerRadius = 10.dp
-                    )
-                    Spacer(GlanceModifier.height(10.dp))
-                    NextButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxWidth(),
-                        iconColor = onSecondaryColor,
-                        iconSize = 26.dp,
-                        backgroundColor = secondaryColor,
-                        cornerRadius = 10.dp
-                    )
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun OneByOneWidgetLayout(
-        modifier: GlanceModifier,
-        backgroundColor: ColorProvider,
-        bgCornerRadius: Dp,
-        isPlaying: Boolean
-    ) {
-        val primaryContainerColor = GlanceTheme.colors.primaryContainer
-        val onPrimaryContainerColor = GlanceTheme.colors.onPrimaryContainer
-
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(bgCornerRadius)
-                .padding(16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            PlayPauseButtonGlance(
-                modifier = GlanceModifier.fillMaxSize(),
-                backgroundColor = primaryContainerColor,
-                iconColor = onPrimaryContainerColor,
-                isPlaying = isPlaying,
-                iconSize = 36.dp,
-                cornerRadius = 30.dp
-            )
-        }
-    }
-
-    @Composable
-    fun SmallHorizontalWidgetLayout(
-        modifier: GlanceModifier,
-        backgroundColor: ColorProvider,
-        bgCornerRadius: Dp,
-        albumArtBitmapData: ByteArray?,
-        albumArtUri: String?,
-        isPlaying: Boolean,
-        context: Context
-    ) {
-        val primaryContainerColor = GlanceTheme.colors.primaryContainer
-        val onPrimaryContainerColor = GlanceTheme.colors.onPrimaryContainer
-
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(bgCornerRadius)
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .cornerRadius(bgCornerRadius),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalAlignment = Alignment.Horizontal.CenterHorizontally
-            ) {
-                AlbumArtImageGlance(
-                    modifier = GlanceModifier.padding(vertical = 6.dp),
-                    bitmapData = albumArtBitmapData,
-                    albumArtUri = albumArtUri,
-                    size = 58.dp,
-                    context = context,
-                    cornerRadius = 64.dp
-                )
-                Spacer(GlanceModifier.width(14.dp))
-                PlayPauseButtonGlance(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .fillMaxHeight(),
-                    backgroundColor = primaryContainerColor,
-                    iconColor = onPrimaryContainerColor,
-                    isPlaying = isPlaying,
-                    iconSize = 26.dp,
-                    cornerRadius = 10.dp
-                )
-            }
-        }
-    }
-
-    @Composable
-    fun SmallWidgetLayout(
-        modifier: GlanceModifier,
-        backgroundColor: ColorProvider,
-        bgCornerRadius: Dp,
-        albumArtBitmapData: ByteArray?,
-        albumArtUri: String?,
-        isPlaying: Boolean,
-        context: Context
-    ) {
-        val secondaryColor = GlanceTheme.colors.secondaryContainer
-        val onSecondaryColor = GlanceTheme.colors.onSecondaryContainer
-        val primaryContainerColor = GlanceTheme.colors.primaryContainer
-        val onPrimaryContainerColor = GlanceTheme.colors.onPrimaryContainer
-        val buttonCornerRadius = 16.dp
-        val playButtonCornerRadius = if (isPlaying) 12.dp else 60.dp
-
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(bgCornerRadius)
-                .padding(12.dp)
-        ) {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.Top,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .fillMaxWidth(),
-                    verticalAlignment = Alignment.Vertical.Top,
-                    horizontalAlignment = Alignment.Start
-                ) {
-                    AlbumArtImageGlance(
-                        modifier = GlanceModifier.defaultWeight(),
-                        bitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        context = context,
-                        cornerRadius = 64.dp
-                    )
-                }
-                Spacer(GlanceModifier.height(8.dp))
-                PlayPauseButtonGlance(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    isPlaying = isPlaying,
-                    cornerRadius = playButtonCornerRadius,
-                    iconSize = 26.dp,
-                    backgroundColor = primaryContainerColor,
-                    iconColor = onPrimaryContainerColor
-                )
-                Spacer(GlanceModifier.height(8.dp))
-                Row(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    PreviousButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        iconSize = 26.dp,
-                        cornerRadius = buttonCornerRadius,
-                        backgroundColor = secondaryColor,
-                        iconColor = onSecondaryColor
-                    )
-                    Spacer(GlanceModifier.width(8.dp))
-                    NextButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        iconSize = 26.dp,
-                        cornerRadius = buttonCornerRadius,
-                        backgroundColor = secondaryColor,
-                        iconColor = onSecondaryColor
-                    )
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun MediumWidgetLayout(
-        modifier: GlanceModifier,
-        title: String,
-        artist: String,
-        backgroundColor: ColorProvider,
-        bgCornerRadius: Dp,
-        albumArtBitmapData: ByteArray?,
-        albumArtUri: String?,
-        isPlaying: Boolean,
-        textColor: ColorProvider,
-        context: Context
-    ) {
-        val secondaryColor = GlanceTheme.colors.secondaryContainer
-        val onSecondaryColor = GlanceTheme.colors.onSecondaryContainer
-        val primaryContainerColor = GlanceTheme.colors.primaryContainer
-        val onPrimaryContainerColor = GlanceTheme.colors.onPrimaryContainer
-        val buttonCornerRadius = 60.dp
-        val playButtonCornerRadius = if (isPlaying) 14.dp else 60.dp
-
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(bgCornerRadius)
-                .padding(16.dp)
-        ) {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AlbumArtImageGlance(
-                        bitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        size = 80.dp,
-                        context = context,
-                        cornerRadius = 16.dp
-                    )
-                    Spacer(GlanceModifier.width(12.dp))
-                    Column(modifier = GlanceModifier.defaultWeight()) {
-                        Text(
-                            text = title,
-                            style = TextStyle(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = textColor
-                            ),
-                            maxLines = 2
-                        )
-                        Spacer(GlanceModifier.height(4.dp))
-                        Text(
-                            text = artist,
-                            style = TextStyle(fontSize = 13.sp, color = textColor),
-                            maxLines = 2
-                        )
-                    }
-                }
-
-                Spacer(GlanceModifier.height(12.dp))
-
-                Row(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PreviousButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        iconColor = onSecondaryColor,
-                        backgroundColor = secondaryColor,
-                        cornerRadius = buttonCornerRadius
-                    )
-                    Spacer(GlanceModifier.width(8.dp))
-                    PlayPauseButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        isPlaying = isPlaying,
-                        iconColor = onPrimaryContainerColor,
-                        backgroundColor = primaryContainerColor,
-                        cornerRadius = playButtonCornerRadius
-                    )
-                    Spacer(GlanceModifier.width(8.dp))
-                    NextButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        iconColor = onSecondaryColor,
-                        backgroundColor = secondaryColor,
-                        cornerRadius = buttonCornerRadius
-                    )
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun LargeWidgetLayout(
-        modifier: GlanceModifier,
-        title: String,
-        artist: String,
-        albumArtBitmapData: ByteArray?,
-        albumArtUri: String?,
-        backgroundColor: ColorProvider,
-        bgCornerRadius: Dp,
-        isPlaying: Boolean,
-        isFavorite: Boolean,
-        textColor: ColorProvider,
-        context: Context
-    ) {
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(bgCornerRadius)
-                .padding(16.dp)
-        ) {
-            Column(modifier = GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = GlanceModifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                    AlbumArtImageGlance(
-                        bitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        size = 64.dp,
-                        context = context,
-                        cornerRadius = 18.dp
-                    )
-                    Spacer(GlanceModifier.width(12.dp))
-                    Column(modifier = GlanceModifier.defaultWeight()) {
-                        Text(text = title, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor), maxLines = 1)
-                        Text(text = artist, style = TextStyle(fontSize = 13.sp, color = textColor), maxLines = 1)
-                    }
-                    Spacer(GlanceModifier.width(4.dp))
-                    Image(
-                        provider = ImageProvider(if (isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24),
-                        contentDescription = context.getString(R.string.cd_favorite),
-                        modifier = GlanceModifier
-                            .size(28.dp)
-                            .clickable(actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.FAVORITE)))
-                            .padding(2.dp),
-                        colorFilter = ColorFilter.tint(textColor)
-                    )
-                    Spacer(GlanceModifier.width(8.dp))
-                }
-                Spacer(GlanceModifier.height(4.dp))
-                Spacer(GlanceModifier.height(10.dp))
-
-                Row(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val secondaryColor = GlanceTheme.colors.secondaryContainer
-                    val onSecondaryColor = GlanceTheme.colors.onSecondaryContainer
-                    val primaryContainerColor = GlanceTheme.colors.primaryContainer
-                    val onPrimaryContainerColor = GlanceTheme.colors.onPrimaryContainer
-                    val buttonCornerRadius = 60.dp
-                    val playButtonCornerRadius = if (isPlaying) 14.dp else 60.dp
-
-                    PreviousButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        iconColor = onSecondaryColor,
-                        backgroundColor = secondaryColor,
-                        cornerRadius = buttonCornerRadius
-                    )
-                    Spacer(GlanceModifier.width(8.dp))
-                    PlayPauseButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        isPlaying = isPlaying,
-                        iconColor = onPrimaryContainerColor,
-                        backgroundColor = primaryContainerColor,
-                        cornerRadius = playButtonCornerRadius
-                    )
-                    Spacer(GlanceModifier.width(8.dp))
-                    NextButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        iconColor = onSecondaryColor,
-                        backgroundColor = secondaryColor,
-                        cornerRadius = buttonCornerRadius
-                    )
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun ExtraLargeWidgetLayout(
-        modifier: GlanceModifier, title: String, artist: String, albumArtBitmapData: ByteArray?,
-        albumArtUri: String?,
-        isPlaying: Boolean, backgroundColor: ColorProvider, bgCornerRadius: Dp,
-        textColor: ColorProvider,
-        context: Context,
-        queue: List<QueueItem>
-    ) {
-        val playButtonCornerRadius = if (isPlaying) 16.dp else 60.dp
-
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(bgCornerRadius)
-                .padding(16.dp)
-        ) {
-            Column(modifier = GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = GlanceModifier.fillMaxWidth()
-                ) {
-                    AlbumArtImageGlance(
-                        bitmapData = albumArtBitmapData,
-                        albumArtUri = albumArtUri,
-                        size = 68.dp,
-                        context = context,
-                        cornerRadius = 16.dp
-                    )
-                    Spacer(GlanceModifier.width(16.dp))
-                    Column(modifier = GlanceModifier.defaultWeight()) {
-                        Text(
-                            text = title,
-                            style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = textColor),
-                            maxLines = 2
-                        )
-                        Text(
-                            text = artist,
-                            style = TextStyle(fontSize = 16.sp, color = textColor),
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                Spacer(GlanceModifier.height(14.dp))
-
-                Row(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .fillMaxWidth()
-                        .height(56.dp)
-                    ,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val secondaryColor = GlanceTheme.colors.secondaryContainer
-                    val onSecondaryColor = GlanceTheme.colors.onSecondaryContainer
-                    val primaryContainerColor = GlanceTheme.colors.primaryContainer
-                    val onPrimaryContainerColor = GlanceTheme.colors.onPrimaryContainer
-                    val buttonCornerRadius = 60.dp
-
-                    PreviousButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        iconColor = onSecondaryColor,
-                        backgroundColor = secondaryColor,
-                        iconSize = 28.dp,
-                        cornerRadius = buttonCornerRadius
-                    )
-                    Spacer(GlanceModifier.width(10.dp))
-                    PlayPauseButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        isPlaying = isPlaying,
-                        iconColor = onPrimaryContainerColor,
-                        backgroundColor = primaryContainerColor,
-                        iconSize = 30.dp,
-                        cornerRadius = playButtonCornerRadius
-                    )
-                    Spacer(GlanceModifier.width(10.dp))
-                    NextButtonGlance(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .fillMaxHeight(),
-                        iconColor = onSecondaryColor,
-                        backgroundColor = secondaryColor,
-                        iconSize = 28.dp,
-                        cornerRadius = buttonCornerRadius
-                    )
-                }
-
-                Spacer(GlanceModifier.defaultWeight())
-
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 30.dp)
-                        .background(textColor.getColor(context).copy(alpha = 0.15f))
-                        .height(2.dp)
-                        .cornerRadius(60.dp)
-                ) {
-
-                }
-
-                Spacer(GlanceModifier.height(12.dp))
-
-                Row(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .height(58.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val items = queue.take(4)
-                    val itemSize = 58.dp
-                    val cornerRadius = 14.dp
-
-                    for (i in 0 until 4) {
-                        Box(
-                            modifier = GlanceModifier.defaultWeight(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (i < items.size) {
-                                val queueItem = items[i]
-                                AlbumArtImageGlance(
-                                    modifier = GlanceModifier.clickable(
-                                        actionRunCallback<PlayerControlActionCallback>(
-                                            actionParametersOf(
-                                                PlayerActions.key to PlayerActions.PLAY_FROM_QUEUE,
-                                                PlayerActions.songIdKey to queueItem.id
-                                            )
-                                        )
-                                    ),
-                                    bitmapData = null,
-                                    albumArtUri = queueItem.albumArtUri,
-                                    size = itemSize,
-                                    context = context,
-                                    cornerRadius = cornerRadius
-                                )
-                            } else {
-                                EndOfQueuePlaceholder(
-                                    size = itemSize,
-                                    cornerRadius = cornerRadius
-                                )
-                            }
-                        }
-
-                        if (i < 3) {
-                            Spacer(GlanceModifier.width(8.dp))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun AlbumArtImageGlance(
-        bitmapData: ByteArray?,
-        albumArtUri: String? = null,
-        size: Dp? = null,
-        context: Context,
-        modifier: GlanceModifier = GlanceModifier,
-        cornerRadius: Dp = 16.dp
-    ) {
-        val TAG_AAIG = "AlbumArtImageGlance"
-        Timber.tag(TAG_AAIG)
-            .d("Init. bitmapData is null: ${bitmapData == null}. Requested Dp size: $size")
-        if (bitmapData != null) Timber.tag(TAG_AAIG).d("bitmapData size: ${bitmapData.size} bytes")
-
-        val sizingModifier = if (size != null) modifier.size(size) else modifier
-        val widgetDpSize = LocalSize.current
-
-        val imageProvider = bitmapData?.let { data ->
-            val cacheKey = AlbumArtBitmapCache.getKey(data)
-            var bitmap = AlbumArtBitmapCache.getBitmap(cacheKey)
-
-            if (bitmap != null) {
-                Timber.tag(TAG_AAIG).d("Bitmap cache HIT for key: $cacheKey. Using cached bitmap.")
-            } else {
-                Timber.tag(TAG_AAIG).d("Bitmap cache MISS for key: $cacheKey. Decoding new bitmap.")
-                try {
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(data, 0, data.size, options)
-                    Timber.tag(TAG_AAIG)
-                        .d("Initial bounds: ${options.outWidth}x${options.outHeight}")
-
-                    val imageHeight = options.outHeight
-                    val imageWidth = options.outWidth
-                    var inSampleSize = 1
-
-                    val targetWidthPx: Int
-                    val targetHeightPx: Int
-                    with(context.resources.displayMetrics) {
-                        if (size != null) {
-                            val targetSizePx = (size.value * density).toInt()
-                            targetWidthPx = targetSizePx
-                            targetHeightPx = targetSizePx
-                            Timber.tag(TAG_AAIG).d("Target Px size for Dp $size: $targetSizePx")
-                        } else {
-                            targetWidthPx = (widgetDpSize.width.value * density).toInt()
-                            targetHeightPx = (widgetDpSize.height.value * density).toInt()
-                            Timber.tag(TAG_AAIG).d("Target Px size from widget DpSize ${widgetDpSize}: ${targetWidthPx}x${targetHeightPx}")
-                        }
-                    }
-
-                    if (imageHeight > targetHeightPx || imageWidth > targetWidthPx) {
-                        val halfHeight: Int = imageHeight / 2
-                        val halfWidth: Int = imageWidth / 2
-                        while (halfHeight / inSampleSize >= targetHeightPx && halfWidth / inSampleSize >= targetWidthPx) {
-                            inSampleSize *= 2
-                        }
-                    }
-                    Timber.tag(TAG_AAIG).d("Calculated inSampleSize: $inSampleSize")
-
-                    options.inSampleSize = inSampleSize
-                    options.inJustDecodeBounds = false
-                    val sampledBitmap = BitmapFactory.decodeByteArray(data, 0, data.size, options)
-
-                    if (sampledBitmap == null) {
-                        Timber.tag(TAG_AAIG)
-                            .e("BitmapFactory.decodeByteArray returned null after sampling.")
-                        return@let null
-                    }
-                    Timber.tag(TAG_AAIG)
-                        .d("Sampled bitmap size: ${sampledBitmap.width}x${sampledBitmap.height}")
-
-                    bitmap = sampledBitmap
-
-                    Timber.tag(TAG_AAIG)
-                        .d("Final bitmap size: ${bitmap.width}x${bitmap.height}. Putting into cache with key: $cacheKey")
-                    bitmap.let { AlbumArtBitmapCache.putBitmap(cacheKey, it) }
-
-                } catch (e: Exception) {
-                    Timber.tag(TAG_AAIG).e(e, "Error decoding or scaling bitmap: ${e.message}")
-                    bitmap = null
-                }
-            }
-            bitmap?.let { ImageProvider(it) }
-        } ?: albumArtUri?.let { rawUri ->
-            val cacheKey = "uri:$rawUri"
-            var bitmap = AlbumArtBitmapCache.getBitmap(cacheKey)
-            if (bitmap == null) {
-                bitmap = decodeAlbumArtFromUri(
-                    context = context,
-                    rawUri = rawUri,
-                    requestedSize = size,
-                    widgetDpSize = widgetDpSize
-                )
-                bitmap?.let { AlbumArtBitmapCache.putBitmap(cacheKey, it) }
-            }
-            bitmap?.let { ImageProvider(it) }
-        }
-
-        Box(
-            modifier = sizingModifier
-        ) {
-            if (imageProvider != null) {
-                Image(
-                    provider = imageProvider,
-                    contentDescription = context.getString(R.string.widget_album_art),
-                    modifier = GlanceModifier.fillMaxSize().cornerRadius(cornerRadius),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                val placeholderBaseSize = size ?: minOf(widgetDpSize.width, widgetDpSize.height)
-                val resolvedPlaceholderBaseSize = when {
-                    placeholderBaseSize == Dp.Unspecified || placeholderBaseSize <= 0.dp -> 72.dp
-                    else -> placeholderBaseSize
-                }
-
-                val placeholderSize = resolvedPlaceholderBaseSize
-                    .times(0.65f)
-                    .coerceIn(36.dp, 96.dp)
-
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxSize()
-                        .cornerRadius(cornerRadius)
-                        .background(GlanceTheme.colors.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        provider = ImageProvider(R.drawable.ic_music_placeholder),
-                        contentDescription = context.getString(R.string.widget_album_art_placeholder),
-                        modifier = GlanceModifier.size(placeholderSize),
-                        contentScale = ContentScale.Fit,
-                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant)
-                    )
-                }
-            }
-        }
-    }
-
-    private fun decodeAlbumArtFromUri(
-        context: Context,
-        rawUri: String,
-        requestedSize: Dp?,
-        widgetDpSize: DpSize
-    ): Bitmap? {
-        val (targetWidthPx, targetHeightPx) = with(context.resources.displayMetrics) {
-            if (requestedSize != null) {
-                val target = (requestedSize.value * density).toInt().coerceAtLeast(1)
-                target to target
-            } else {
-                val width = (widgetDpSize.width.value * density).toInt().coerceAtLeast(1)
-                val height = (widgetDpSize.height.value * density).toInt().coerceAtLeast(1)
-                width to height
-            }
-        }
-        return decodeWidgetAlbumArtBitmap(
-            context = context,
-            rawUri = rawUri,
-            targetWidthPx = targetWidthPx,
-            targetHeightPx = targetHeightPx,
-        )
-    }
-
-    @Composable
-    fun PlayPauseButtonGlance(
-        modifier: GlanceModifier = GlanceModifier,
-        isPlaying: Boolean,
-        iconColor: ColorProvider = GlanceTheme.colors.onSurfaceVariant,
-        backgroundColor: ColorProvider = GlanceTheme.colors.surfaceVariant,
-        iconSize: Dp = 24.dp,
-        cornerRadius: Dp = 0.dp
-    ) {
-        val context = LocalContext.current
-        val params = actionParametersOf(PlayerActions.key to PlayerActions.PLAY_PAUSE)
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(cornerRadius)
-                .clickable(actionRunCallback<PlayerControlActionCallback>(params)),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                provider = ImageProvider(if (isPlaying) R.drawable.rounded_pause_24 else R.drawable.rounded_play_arrow_24),
-                contentDescription = context.getString(if (isPlaying) R.string.cd_pause else R.string.cd_play),
-                modifier = GlanceModifier.size(iconSize),
-                colorFilter = ColorFilter.tint(iconColor)
-            )
-        }
-    }
-
-    @Composable
-    fun NextButtonDGlance(
-        modifier: GlanceModifier = GlanceModifier,
-        width: Dp? = null,
-        height: Dp? = null,
-        backgroundColor: ColorProvider = GlanceTheme.colors.surfaceVariant,
-        iconProvider: ImageProvider = ImageProvider(R.drawable.rounded_skip_next_24),
-        iconSize: Dp = 24.dp,
-        iconColor: ColorProvider = GlanceTheme.colors.onSurfaceVariant,
-        topLeftCorner: Dp = 8.dp,
-        topRightCorner: Dp = 8.dp,
-        bottomLeftCorner: Dp = 8.dp,
-        bottomRightCorner: Dp = 8.dp,
-    ) {
-        val context = LocalContext.current
-        val bgColor = backgroundColor.getColor(context)
-        val params = actionParametersOf(PlayerActions.key to PlayerActions.NEXT)
-
-        val sizeModifier = modifier.then(
-            when {
-                width != null && height != null -> GlanceModifier.size(width, height)
-                width != null -> GlanceModifier.width(width)
-                height != null -> GlanceModifier.height(height)
-                else -> GlanceModifier
-            }
-        )
-
-        val backgroundBitmap = createScalableBackgroundBitmap(
-            context = context,
-            color = bgColor,
-            topLeft = topLeftCorner,
-            topRight = topRightCorner,
-            bottomLeft = bottomLeftCorner,
-            bottomRight = bottomRightCorner,
-            width = width,
-            height = height
-        )
-
-        Box(
-            modifier = sizeModifier
-                .background(ImageProvider(backgroundBitmap))
-                .clickable(actionRunCallback<PlayerControlActionCallback>(params)),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                provider = iconProvider,
-                contentDescription = context.getString(R.string.next_track),
-                modifier = GlanceModifier.size(iconSize),
-                colorFilter = ColorFilter.tint(iconColor)
-            )
-        }
-    }
-
-    @Composable
-    fun NextButtonGlance(
-        modifier: GlanceModifier = GlanceModifier,
-        iconColor: ColorProvider = GlanceTheme.colors.onSurfaceVariant,
-        backgroundColor: ColorProvider = GlanceTheme.colors.surfaceVariant,
-        iconSize: Dp = 24.dp,
-        cornerRadius: Dp = 8.dp
-    ) {
-        val context = LocalContext.current
-        val params = actionParametersOf(PlayerActions.key to PlayerActions.NEXT)
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(cornerRadius)
-                .clickable(actionRunCallback<PlayerControlActionCallback>(params)),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                provider = ImageProvider(R.drawable.rounded_skip_next_24),
-                contentDescription = context.getString(R.string.next_track),
-                modifier = GlanceModifier.size(iconSize),
-                colorFilter = ColorFilter.tint(iconColor)
-            )
-        }
-    }
-
-    @Composable
-    fun PreviousButtonGlance(
-        modifier: GlanceModifier = GlanceModifier,
-        iconColor: ColorProvider = GlanceTheme.colors.onSurfaceVariant,
-        backgroundColor: ColorProvider = GlanceTheme.colors.surfaceVariant,
-        iconSize: Dp = 24.dp,
-        cornerRadius: Dp = 8.dp
-    ) {
-        val context = LocalContext.current
-        val params = actionParametersOf(PlayerActions.key to PlayerActions.PREVIOUS)
-        Box(
-            modifier = modifier
-                .background(backgroundColor)
-                .cornerRadius(cornerRadius)
-                .clickable(actionRunCallback<PlayerControlActionCallback>(params)),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                provider = ImageProvider(R.drawable.rounded_skip_previous_24),
-                contentDescription = context.getString(R.string.previous_track),
-                modifier = GlanceModifier.size(iconSize),
-                colorFilter = ColorFilter.tint(iconColor)
-            )
-        }
-    }
-
-    @Composable
-    fun EndOfQueuePlaceholder(
-        modifier: GlanceModifier = GlanceModifier,
-        size: Dp,
-        cornerRadius: Dp
-    ) {
-        Box(
-            modifier = modifier
-                .size(size)
-                .background(GlanceTheme.colors.surfaceVariant)
-                .cornerRadius(cornerRadius)
-        ) {
-
         }
     }
 }
 
-private fun formatDurationGlance(millis: Long): String {
-    if (millis < 0) return "00:00"
-    val totalSeconds = millis / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+private val CARD_PADDING = 10.dp
+private val TEXT_BLOCK_HEIGHT = 46.dp
+
+@Composable
+private fun NowPlaying(info: PlayerInfo) {
+    val size = LocalSize.current
+    val isWide = size.width >= size.height * 1.6f
+    val isTall = !isWide && size.height - size.width >= 64.dp
+
+    when {
+        isWide -> WideLayout(info)
+        isTall -> TallLayout(info)
+        else -> Box(
+            modifier = GlanceModifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Record(info = info, diameter = min(size.width, size.height) - 4.dp)
+        }
+    }
+}
+
+@Composable
+private fun WideLayout(info: PlayerInfo) {
+    val size = LocalSize.current
+    val diameter = size.height - CARD_PADDING * 2
+    val big = size.height >= 150.dp
+    Row(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .background(
+                imageProvider = ImageProvider(R.drawable.widget_np_pill),
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.surface),
+            )
+            .clickable(openApp())
+            .padding(CARD_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Record(info = info, diameter = diameter)
+        Spacer(GlanceModifier.width(14.dp))
+        Column(
+            modifier = GlanceModifier.defaultWeight(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SongText(info = info, big = big, align = TextAlign.Start)
+            Spacer(GlanceModifier.height(if (big) 12.dp else 6.dp))
+            val skipSize = if (big) 44.dp else (diameter * 0.32f).coerceIn(30.dp, 40.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircleButton(
+                    diameter = skipSize,
+                    background = GlanceTheme.colors.secondaryContainer,
+                    iconTint = GlanceTheme.colors.onSecondaryContainer,
+                    icon = R.drawable.rounded_skip_previous_filled_24,
+                    description = LocalContext.current.getString(R.string.previous_track),
+                    action = playerAction(PlayerActions.PREVIOUS),
+                )
+                Spacer(GlanceModifier.width(8.dp))
+                CircleButton(
+                    diameter = skipSize,
+                    background = GlanceTheme.colors.secondaryContainer,
+                    iconTint = GlanceTheme.colors.onSecondaryContainer,
+                    icon = R.drawable.rounded_skip_next_filled_24,
+                    description = LocalContext.current.getString(R.string.next_track),
+                    action = playerAction(PlayerActions.NEXT),
+                )
+            }
+        }
+        Spacer(GlanceModifier.width(8.dp))
+    }
+}
+
+@Composable
+private fun TallLayout(info: PlayerInfo) {
+    val size = LocalSize.current
+    val diameter = min(
+        size.width - CARD_PADDING * 2,
+        size.height - CARD_PADDING * 2 - TEXT_BLOCK_HEIGHT - 8.dp,
+    )
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .background(
+                imageProvider = ImageProvider(R.drawable.widget_np_card),
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.surface),
+            )
+            .clickable(openApp())
+            .padding(CARD_PADDING),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Record(info = info, diameter = diameter)
+        Spacer(GlanceModifier.height(8.dp))
+        SongText(info = info, big = size.width >= 200.dp, align = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun SongText(info: PlayerInfo, big: Boolean, align: TextAlign) {
+    val context = LocalContext.current
+    val title = info.songTitle.ifBlank { context.getString(R.string.widget_nothing_playing) }
+    val artist = info.artistName.ifBlank { context.getString(R.string.widget_tap_to_open) }
+    Text(
+        text = title,
+        maxLines = 1,
+        modifier = GlanceModifier.fillMaxWidth(),
+        style = TextStyle(
+            color = GlanceTheme.colors.onSurface,
+            fontSize = if (big) 18.sp else 15.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = align,
+        ),
+    )
+    Text(
+        text = artist,
+        maxLines = 1,
+        modifier = GlanceModifier.fillMaxWidth(),
+        style = TextStyle(
+            color = GlanceTheme.colors.onSurfaceVariant,
+            fontSize = if (big) 14.sp else 13.sp,
+            textAlign = align,
+        ),
+    )
+}
+
+/**
+ * The record: artwork cropped to a circle inside a thin rim, play/pause on the
+ * lower-right edge and like on the upper-right edge. Tapping the art opens the app.
+ *
+ * The buttons are placed in the corners of the record's square box; a circle
+ * of 0.29 x diameter in a corner has its centre on the record's edge.
+ */
+@Composable
+private fun Record(info: PlayerInfo, diameter: Dp) {
+    if (diameter <= 0.dp) return
+    val context = LocalContext.current
+    val playSize = diameter * 0.29f
+    val likeSize = diameter * 0.21f
+    val likeInset = diameter * 0.04f
+
+    Box(modifier = GlanceModifier.size(diameter)) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(
+                    imageProvider = ImageProvider(R.drawable.widget_np_circle),
+                    colorFilter = ColorFilter.tint(GlanceTheme.colors.surfaceVariant),
+                )
+                .clickable(openApp()),
+            contentAlignment = Alignment.Center,
+        ) {
+            RecordArt(info = info, diameter = diameter * 0.94f)
+        }
+
+        Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+            CircleButton(
+                diameter = playSize,
+                background = GlanceTheme.colors.primary,
+                iconTint = GlanceTheme.colors.onPrimary,
+                ring = GlanceTheme.colors.surface,
+                icon = if (info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                description = context.getString(if (info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                action = playerAction(PlayerActions.PLAY_PAUSE),
+            )
+        }
+
+        Box(
+            modifier = GlanceModifier.fillMaxSize().padding(top = likeInset, end = likeInset),
+            contentAlignment = Alignment.TopEnd,
+        ) {
+            CircleButton(
+                diameter = likeSize,
+                background = GlanceTheme.colors.secondaryContainer,
+                iconTint = GlanceTheme.colors.onSecondaryContainer,
+                ring = GlanceTheme.colors.surface,
+                icon = if (info.isFavorite) R.drawable.round_favorite_24 else R.drawable.round_favorite_border_24,
+                description = context.getString(if (info.isFavorite) R.string.widget_unlike else R.string.widget_like),
+                action = playerAction(PlayerActions.FAVORITE),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecordArt(info: PlayerInfo, diameter: Dp) {
+    val context = LocalContext.current
+    val px = (diameter.value * context.resources.displayMetrics.density).toInt().coerceIn(48, 560)
+    val art = remember(info.albumArtBitmapData, info.albumArtUri, px) {
+        circularArtwork(context, info.albumArtBitmapData, info.albumArtUri, px)
+    }
+    if (art != null) {
+        Image(
+            provider = ImageProvider(art),
+            contentDescription = context.getString(R.string.widget_album_art),
+            modifier = GlanceModifier.size(diameter),
+            contentScale = ContentScale.Fit,
+        )
+    } else {
+        Box(
+            modifier = GlanceModifier
+                .size(diameter)
+                .background(
+                    imageProvider = ImageProvider(R.drawable.widget_np_circle),
+                    colorFilter = ColorFilter.tint(GlanceTheme.colors.secondaryContainer),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                provider = ImageProvider(R.drawable.ic_music_placeholder),
+                contentDescription = context.getString(R.string.widget_album_art_placeholder),
+                modifier = GlanceModifier.size(diameter * 0.42f),
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CircleButton(
+    diameter: Dp,
+    background: ColorProvider,
+    iconTint: ColorProvider,
+    icon: Int,
+    description: String,
+    action: Action,
+    ring: ColorProvider? = null,
+) {
+    val inner = if (ring != null) diameter * 0.86f else diameter
+    Box(
+        modifier = GlanceModifier
+            .size(diameter)
+            .let { m ->
+                if (ring != null) {
+                    m.background(
+                        imageProvider = ImageProvider(R.drawable.widget_np_circle),
+                        colorFilter = ColorFilter.tint(ring),
+                    )
+                } else m
+            }
+            .clickable(action),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .size(inner)
+                .background(
+                    imageProvider = ImageProvider(R.drawable.widget_np_circle),
+                    colorFilter = ColorFilter.tint(background),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                provider = ImageProvider(icon),
+                contentDescription = description,
+                modifier = GlanceModifier.size(inner * 0.5f),
+                colorFilter = ColorFilter.tint(iconTint),
+            )
+        }
+    }
+}
+
+private fun openApp(): Action = actionStartActivity<MainActivity>()
+
+private fun playerAction(action: String): Action =
+    actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to action))
+
+/** Artwork center-cropped into a circle of [px] pixels; cached per song and size. */
+private fun circularArtwork(context: Context, bytes: ByteArray?, uri: String?, px: Int): Bitmap? {
+    val source = bytes?.let { "b:" + AlbumArtBitmapCache.getKey(it) } ?: uri?.let { "u:$it" } ?: return null
+    val key = "np:$source:$px"
+    AlbumArtBitmapCache.getBitmap(key)?.let { return it }
+
+    return try {
+        val decoded = bytes?.let { decodeSampled(it, px) }
+            ?: uri?.let { decodeWidgetAlbumArtBitmap(context, it, px, px) }
+            ?: return null
+        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val side = minOf(decoded.width, decoded.height).toFloat()
+        val scale = px / side
+        val matrix = Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(
+                (px - decoded.width * scale) / 2f,
+                (px - decoded.height * scale) / 2f,
+            )
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(decoded, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                .apply { setLocalMatrix(matrix) }
+        }
+        Canvas(out).drawCircle(px / 2f, px / 2f, px / 2f, paint)
+        if (decoded !== out) decoded.recycle()
+        AlbumArtBitmapCache.putBitmap(key, out)
+        out
+    } catch (e: Exception) {
+        Timber.tag("NowPlayingWidget").e(e, "Could not build record artwork")
+        null
+    }
+}
+
+private fun decodeSampled(data: ByteArray, targetPx: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= targetPx && bounds.outHeight / (sample * 2) >= targetPx) {
+        sample *= 2
+    }
+    return BitmapFactory.decodeByteArray(
+        data, 0, data.size,
+        BitmapFactory.Options().apply { inSampleSize = sample },
+    )
 }

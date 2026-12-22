@@ -60,7 +60,6 @@ import com.lostf1sh.pixelplayeross.data.service.player.MappingPlayer
 import com.lostf1sh.pixelplayeross.data.service.player.PreviousButtonPlayer
 import com.lostf1sh.pixelplayeross.data.service.player.TransitionController
 import com.lostf1sh.pixelplayeross.data.service.player.selectCanonicalCloudPlaybackUri
-import com.lostf1sh.pixelplayeross.ui.glancewidget.ControlWidget4x2
 import com.lostf1sh.pixelplayeross.ui.glancewidget.PixelPlayerGlanceWidget
 import com.lostf1sh.pixelplayeross.ui.glancewidget.PlayerActions
 import com.lostf1sh.pixelplayeross.ui.glancewidget.PlayerInfoStateDefinition
@@ -83,8 +82,6 @@ import com.lostf1sh.pixelplayeross.data.preferences.AlbumArtColorAccuracy
 import com.lostf1sh.pixelplayeross.data.preferences.AlbumArtPaletteStyle
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.ColorSchemeProcessor
 import androidx.compose.ui.graphics.toArgb
-import com.lostf1sh.pixelplayeross.ui.glancewidget.BarWidget4x1
-import com.lostf1sh.pixelplayeross.ui.glancewidget.GridWidget2x2
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import com.lostf1sh.pixelplayeross.data.preferences.ThemePreference
@@ -1712,10 +1709,9 @@ class MusicService : MediaSessionService() {
         if (old.themeColors != new.themeColors) return true
         if (old.isShuffleEnabled != new.isShuffleEnabled) return true
         if (old.repeatMode != new.repeatMode) return true
-        if (old.totalDurationMs != new.totalDurationMs) return true
-
-        val drift = kotlin.math.abs(old.currentPositionMs - new.currentPositionMs)
-        return drift > 3000L
+        // The widget shows no progress, so position and duration changes
+        // alone don't redraw it.
+        return false
     }
 
     private suspend fun processWidgetUpdateInternal() {
@@ -2156,29 +2152,8 @@ class MusicService : MediaSessionService() {
                 PixelPlayerGlanceWidget().update(applicationContext, id)
             }
 
-            val barGlanceIds = glanceManager.getGlanceIds(BarWidget4x1::class.java)
-            barGlanceIds.forEach { id ->
-                updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { widgetPlayerInfo }
-                BarWidget4x1().update(applicationContext, id)
-            }
-
-            val controlGlanceIds = glanceManager.getGlanceIds(ControlWidget4x2::class.java)
-            controlGlanceIds.forEach { id ->
-                updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { widgetPlayerInfo }
-                ControlWidget4x2().update(applicationContext, id)
-            }
-
-            val gridGlanceIds = glanceManager.getGlanceIds(GridWidget2x2::class.java)
-            gridGlanceIds.forEach { id ->
-                updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { widgetPlayerInfo }
-                GridWidget2x2().update(applicationContext, id)
-            }
-            
-            if (glanceIds.isNotEmpty() || barGlanceIds.isNotEmpty() || controlGlanceIds.isNotEmpty() || gridGlanceIds.isNotEmpty()) {
-                Timber.tag(TAG)
-                    .d("Widgets updated: ${playerInfo.songTitle} (Original: ${glanceIds.size}, Bar: ${barGlanceIds.size}, Control: ${controlGlanceIds.size})")
-            } else {
-                Timber.tag(TAG).w("No widgets found to update")
+            if (glanceIds.isEmpty()) {
+                Timber.tag(TAG).d("No widgets placed")
             }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error updating the widget")

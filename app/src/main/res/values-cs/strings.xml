@@ -104,9 +104,6 @@
     <string name="could_not_find_artist">Interpret se nenašel</string>
     <string name="no_valid_songs">Nenašly se žádné skladby k přehrání</string>
     <string name="glance_widget_description">Widget, který se přizpůsobí zvolené velikosti</string>
-    <string name="widget_bar_4x1_desc">Kompaktní lišta přehrávače</string>
-    <string name="widget_control_4x2_desc">Úplné ovládání včetně náhodného přehrávání a opakování</string>
-    <string name="widget_grid_2x2_desc">Jednoduchý čtvercový přehrávač</string>
     <string name="playlist_none_to_share">Žádné playlisty ke sdílení</string>
     <string name="playlist_share_chooser_title">Sdílet playlisty</string>
     <string name="playlist_share_failed">Sdílení se nezdařilo: %1$s</string>

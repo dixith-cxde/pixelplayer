@@ -226,9 +226,6 @@
     <string name="unknown_album">Bilinmeyen albüm</string>
     <string name="unknown_artist">Bilinmeyen sanatçı</string>
     <string name="unknown_song_title">Bilinmeyen parça</string>
-    <string name="widget_bar_4x1_desc">Kompakt oynatıcı çubuğu</string>
-    <string name="widget_control_4x2_desc">Karıştırma ve tekrarlama özellikli tam kontroller</string>
-    <string name="widget_grid_2x2_desc">Minimalist kare oynatıcı</string>
     <string name="cloud_download_action">İndir</string>
     <string name="cloud_download_queued">Kuyrukta</string>
     <string name="cloud_downloading">İndiriliyor…</string>

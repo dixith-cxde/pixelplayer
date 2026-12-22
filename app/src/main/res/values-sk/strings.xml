@@ -105,9 +105,6 @@
     <string name="could_not_find_artist">Interpreta sa nepodarilo nájsť</string>
     <string name="no_valid_songs">Nenašli sa žiadne skladby na prehratie</string>
     <string name="glance_widget_description">Miniaplikácia sa prispôsobí dostupnému priestoru</string>
-    <string name="widget_bar_4x1_desc">Kompaktný panel prehrávača</string>
-    <string name="widget_control_4x2_desc">Úplné ovládanie vrátane náhodného prehrávania a opakovania</string>
-    <string name="widget_grid_2x2_desc">Jednoduchý štvorcový prehrávač</string>
     <string name="playlist_none_to_share">Nie sú k dispozícii žiadne zoznamy na zdieľanie</string>
     <string name="playlist_share_chooser_title">Zdieľať zoznamy skladieb</string>
     <string name="playlist_share_failed">Zdieľanie zlyhalo: %1$s</string>

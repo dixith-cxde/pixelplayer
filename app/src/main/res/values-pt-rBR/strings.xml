@@ -119,9 +119,6 @@
     <string name="no_valid_songs">Nenhuma música válida encontrada para reproduzir</string>
 
     <string name="glance_widget_description">Widget que se adapta ao próprio tamanho</string>
-    <string name="widget_bar_4x1_desc">Barra compacta do reprodutor</string>
-    <string name="widget_control_4x2_desc">Controles completos com reprodução aleatória e repetição</string>
-    <string name="widget_grid_2x2_desc">Reprodutor quadrado minimalista</string>
 
     <string name="playlist_none_to_share">Não há playlists para compartilhar</string>
     <string name="playlist_share_chooser_title">Compartilhar playlists</string>
