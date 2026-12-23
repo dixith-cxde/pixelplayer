@@ -29,13 +29,15 @@ class YouTubeStreamProxy @Inject constructor(
     private val resolver: YouTubeStreamResolver,
     private val audioCache: YouTubeAudioCache,
     private val backupResolver: YouTubeBackupResolver,
+    private val webPoResolver: YouTubeWebPoResolver,
+    private val jioSaavn: JioSaavnResolver,
     private val innerTube: InnerTubeClient,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val songCatalog: YouTubeSongCatalog,
     okHttpClient: OkHttpClient,
 ) : CloudStreamProxy<String>(okHttpClient) {
 
-    override val allowedHostSuffixes: Set<String> = setOf("googlevideo.com")
+    override val allowedHostSuffixes: Set<String> = setOf("googlevideo.com", "saavncdn.com")
 
     // Signed URLs live about 6 hours; refresh well before that. A 403 also forces a refresh.
     override val cacheExpirationMs = 2L * 60 * 60 * 1000
@@ -81,18 +83,26 @@ class YouTubeStreamProxy @Inject constructor(
 
     /**
      * First try: NewPipe, then the backup. After one refusal: the backup first. After two: another
-     * upload of the same song (same title and artist, similar length). If nothing works, the song
-     * is marked unplayable for a few minutes so the player skips it without waiting.
+     * upload of the same song (same title and artist, similar length). Then the same song from
+     * JioSaavn. If nothing works, the song is marked unplayable for a few minutes so the player
+     * skips it without waiting.
      */
     private suspend fun resolveForPlayback(id: String): String? {
         unplayableUntil[id]?.let { if (System.currentTimeMillis() < it) return null else unplayableUntil.remove(id) }
         val refused = recentRejections(id)
-        val url = if (refused >= 2) resolveAlternativeUpload(id) else resolveWithFallback(id, backupFirst = refused == 1)
+        val url = (if (refused >= 2) resolveAlternativeUpload(id) else resolveWithFallback(id, backupFirst = refused == 1))
+            ?: resolveFromJioSaavn(id)
         if (url == null) {
             unplayableUntil[id] = System.currentTimeMillis() + UNPLAYABLE_MS
             diag("No playable stream for $id; skipping it for a while")
         }
         return url
+    }
+
+    /** The same song from JioSaavn, matched on title, artist and length. */
+    private suspend fun resolveFromJioSaavn(id: String): String? {
+        val song = songCatalog.get(id) ?: return null
+        return jioSaavn.resolveAudioUrl(song)?.also { diag("Using JioSaavn for $id (${song.title})") }
     }
 
     private suspend fun resolveAlternativeUpload(id: String): String? {
@@ -115,7 +125,27 @@ class YouTubeStreamProxy @Inject constructor(
         return x.isNotEmpty() && y.isNotEmpty() && (x.contains(y) || y.contains(x))
     }
 
-    private suspend fun resolveWithFallback(id: String, backupFirst: Boolean): String? = coroutineScope {
+    /**
+     * Set when only the web player with a poToken could play a song: YouTube is then refusing the
+     * app clients on this network ("confirm you're not a bot"), so the web player goes first.
+     */
+    @Volatile private var preferWebPoUntil = 0L
+
+    private suspend fun resolveWithFallback(id: String, backupFirst: Boolean): String? {
+        if (System.currentTimeMillis() < preferWebPoUntil) {
+            webPoResolver.resolveAudioUrl(id)?.let { return it }
+            diag("Web player gave no stream for $id, trying the app clients")
+            preferWebPoUntil = 0L
+            return resolveWithAppClients(id, backupFirst)
+        }
+        resolveWithAppClients(id, backupFirst)?.let { return it }
+        diag("App clients gave no stream for $id, trying the web player with a poToken")
+        return webPoResolver.resolveAudioUrl(id)?.also {
+            preferWebPoUntil = System.currentTimeMillis() + PREFER_WEB_PO_MS
+        }
+    }
+
+    private suspend fun resolveWithAppClients(id: String, backupFirst: Boolean): String? = coroutineScope {
         // NewPipe is never cancelled: its first run on a slow phone loads YouTube's player script,
         // which later requests reuse. If it's slow, the backup runs alongside and the first
         // working URL wins.
@@ -144,6 +174,7 @@ class YouTubeStreamProxy @Inject constructor(
     }
 
     override fun streamUrlHeaders(streamUrl: String): Map<String, String> = when {
+        YouTubeWebPoResolver.headersFor(streamUrl) != null -> YouTubeWebPoResolver.headersFor(streamUrl)!!
         YouTubeBackupResolver.userAgentFor(streamUrl) != null ->
             mapOf("User-Agent" to YouTubeBackupResolver.userAgentFor(streamUrl)!!)
         YoutubeParsingHelper.isVisionOsStreamingUrl(streamUrl) ->
@@ -281,6 +312,7 @@ class YouTubeStreamProxy @Inject constructor(
 
     private companion object {
         const val PRIMARY_HEAD_START_MS = 6_000L
+        const val PREFER_WEB_PO_MS = 30 * 60_000L
         const val REJECTION_WINDOW_MS = 10 * 60_000L
         const val UNPLAYABLE_MS = 5 * 60_000L
         /** Lets the current song buffer before background downloads compete for bandwidth. */

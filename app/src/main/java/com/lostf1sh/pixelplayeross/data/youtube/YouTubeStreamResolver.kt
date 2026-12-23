@@ -29,6 +29,9 @@ class YouTubeStreamResolver @Inject constructor(private val okHttpClient: OkHttp
     @Volatile
     private var initialized = false
 
+    /** Sets up NewPipe (downloader, locale) if nothing has yet. */
+    fun ensureReady() = ensureInitialized()
+
     private fun ensureInitialized() {
         if (initialized) return
         synchronized(this) {
