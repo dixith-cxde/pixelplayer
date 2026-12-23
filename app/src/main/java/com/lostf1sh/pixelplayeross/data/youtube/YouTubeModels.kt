@@ -124,7 +124,16 @@ data class YtArtistPage(
     val topSongs: List<YtSong>,
     val albums: List<YtAlbum>,
     val similarArtists: List<YtArtist>,
+    /** The playlist behind the songs shelf's "See all": every song of the artist. */
+    val songsPlaylistId: String? = null,
 )
+
+/** A YouTube Music playlist; [browseId] starts with "VL". */
+@Immutable
+data class YtPlaylist(val browseId: String, val title: String, val subtitle: String, val thumbnail: String?)
+
+@Immutable
+data class YtPlaylistPage(val playlist: YtPlaylist, val songs: List<YtSong>)
 
 /** One page of a song radio, and the token for the page after it (null when the radio has ended). */
 @Immutable

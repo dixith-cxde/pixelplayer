@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.lostf1sh.pixelplayeross.BottomNavItem
 import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
+import com.lostf1sh.pixelplayeross.presentation.navigation.TabReselect
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateToTopLevelSafely
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.delay
@@ -131,6 +132,7 @@ fun PlayerNavigationRail(
                             navController.navigateToTopLevelSafely(itemRoute)
                         } else {
                             lastSearchTapTimestamp = 0L
+                            TabReselect.emit(itemRoute)
                         }
                     }
                 }

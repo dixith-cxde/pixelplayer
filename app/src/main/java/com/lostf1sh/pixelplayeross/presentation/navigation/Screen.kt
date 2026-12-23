@@ -92,6 +92,9 @@ sealed class Screen(val route: String) {
     object YouTubeArtist : Screen("youtube_artist/{browseId}") {
         fun createRoute(browseId: String) = "youtube_artist/${android.net.Uri.encode(browseId)}"
     }
+    object YouTubePlaylist : Screen("youtube_playlist/{browseId}") {
+        fun createRoute(browseId: String) = "youtube_playlist/${android.net.Uri.encode(browseId)}"
+    }
     object CloudDownloads : Screen("cloud_downloads")
     object Updates : Screen("updates")
 

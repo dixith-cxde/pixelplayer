@@ -17,10 +17,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +48,7 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.youtube.YtSearchResult
+import com.lostf1sh.pixelplayeross.data.youtube.YtSong
 import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
@@ -195,9 +199,30 @@ fun YouTubeAlbumScreen(
         val actions = rememberYtSongActions(page.songs, page.album.title, playerViewModel, youTubeViewModel, navController)
         YtSongOptionsHost(actions, playerViewModel, youTubeViewModel)
         LazyColumn(contentPadding = PaddingValues(bottom = ListBottomPadding), modifier = Modifier.fillMaxSize()) {
-            ytHeader(page.album.thumbnail, page.album.title, page.album.subtitle, circular = false) {
-                page.songs.firstOrNull()?.let(actions.onPlay)
-            }
+            ytHeader(page.album.thumbnail, page.album.title, page.album.subtitle, circular = false, page.songs, page.album.title, actions, playerViewModel, youTubeViewModel)
+            items(page.songs, key = { it.videoId }) { YtSongRow(it, actions) }
+        }
+    }
+}
+
+@Composable
+fun YouTubePlaylistScreen(
+    navController: NavController,
+    playerViewModel: PlayerViewModel,
+    viewModel: YouTubePlaylistViewModel = hiltViewModel(),
+    youTubeViewModel: YouTubeViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val page = state.data
+    YtDetailScaffold(title = page?.playlist?.title.orEmpty(), onBack = { navController.popBackStack() }) {
+        if (page == null) {
+            YtLoadingOrError(state.loading, onRetry = viewModel::reload)
+            return@YtDetailScaffold
+        }
+        val actions = rememberYtSongActions(page.songs, page.playlist.title, playerViewModel, youTubeViewModel, navController)
+        YtSongOptionsHost(actions, playerViewModel, youTubeViewModel)
+        LazyColumn(contentPadding = PaddingValues(bottom = ListBottomPadding), modifier = Modifier.fillMaxSize()) {
+            ytHeader(page.playlist.thumbnail, page.playlist.title, page.playlist.subtitle, circular = false, page.songs, page.playlist.title, actions, playerViewModel, youTubeViewModel)
             items(page.songs, key = { it.videoId }) { YtSongRow(it, actions) }
         }
     }
@@ -211,6 +236,7 @@ fun YouTubeArtistScreen(
     youTubeViewModel: YouTubeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
     val page = state.data
     YtDetailScaffold(title = page?.artist?.name.orEmpty(), onBack = { navController.popBackStack() }) {
         if (page == null) {
@@ -218,13 +244,24 @@ fun YouTubeArtistScreen(
             return@YtDetailScaffold
         }
         val actions = rememberYtSongActions(page.topSongs, page.artist.name, playerViewModel, youTubeViewModel, navController)
+        // Play and Shuffle cover every song of the artist once that list has loaded.
+        val headerSongs = allSongs.ifEmpty { page.topSongs }
+        val headerActions = rememberYtSongActions(headerSongs, page.artist.name, playerViewModel, youTubeViewModel, navController)
         YtSongOptionsHost(actions, playerViewModel, youTubeViewModel)
         LazyColumn(contentPadding = PaddingValues(bottom = ListBottomPadding), modifier = Modifier.fillMaxSize()) {
-            ytHeader(page.artist.thumbnail, page.artist.name, null, circular = true) {
-                page.topSongs.firstOrNull()?.let(actions.onRadio)
-            }
+            ytHeader(page.artist.thumbnail, page.artist.name, null, circular = true, headerSongs, page.artist.name, headerActions, playerViewModel, youTubeViewModel)
             if (page.topSongs.isNotEmpty()) {
-                item { YtSectionHeader(stringResource(R.string.youtube_top_songs)) }
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        YtSectionHeader(stringResource(R.string.youtube_top_songs), Modifier.weight(1f))
+                        page.songsPlaylistId?.let { playlistId ->
+                            TextButton(
+                                onClick = { navController.navigateSafely(Screen.YouTubePlaylist.createRoute(playlistId)) },
+                                modifier = Modifier.padding(end = 8.dp),
+                            ) { Text(stringResource(R.string.youtube_see_all)) }
+                        }
+                    }
+                }
                 items(page.topSongs, key = { it.videoId }) { YtSongRow(it, actions) }
             }
             if (page.albums.isNotEmpty()) {
@@ -244,7 +281,11 @@ private fun LazyListScope.ytHeader(
     title: String,
     subtitle: String?,
     circular: Boolean,
-    onPlay: () -> Unit,
+    songs: List<YtSong>,
+    queueName: String,
+    actions: YtSongActions,
+    playerViewModel: PlayerViewModel,
+    youTubeViewModel: YouTubeViewModel,
 ) = item(key = "header") {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
         AsyncImage(
@@ -257,9 +298,43 @@ private fun LazyListScope.ytHeader(
         if (!subtitle.isNullOrBlank()) {
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Button(onClick = onPlay, modifier = Modifier.padding(top = 12.dp)) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-            Text(stringResource(if (circular) R.string.youtube_start_radio else R.string.youtube_play))
+        val first = songs.firstOrNull()
+        // Play the list, shuffle it, or start a YouTube Music radio from its first song.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+        ) {
+            val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            Button(
+                onClick = { first?.let(actions.onPlay) },
+                enabled = first != null,
+                contentPadding = buttonPadding,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.youtube_play), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+            }
+            FilledTonalButton(
+                onClick = {
+                    youTubeViewModel.rememberSongs(songs)
+                    playerViewModel.playSongsShuffled(songs.map { it.toSong() }, queueName, startAtZero = true)
+                },
+                enabled = first != null,
+                contentPadding = buttonPadding,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.youtube_shuffle), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+            }
+            FilledTonalButton(
+                onClick = { first?.let(actions.onRadio) },
+                enabled = first != null,
+                contentPadding = buttonPadding,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Rounded.Radio, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.youtube_radio), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+            }
         }
     }
 }

@@ -93,12 +93,40 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
         val items = (response.findAll("musicResponsiveListItemRenderer") + response.findAll("musicTwoRowItemRenderer"))
             .mapNotNull(::parseItem)
         val artistRef = YtRef(browseId, name)
+        // The songs shelf links its full list ("See all") as a playlist.
+        val songsPlaylistId = response.findAll("musicShelfRenderer").firstNotNullOfOrNull { shelf ->
+            (shelf.obj("bottomEndpoint") ?: shelf["title"].runs().firstOrNull())
+                ?.firstObject("browseEndpoint")?.string("browseId")?.takeIf { it.startsWith("VL") }
+        }
         return YtArtistPage(
             artist = YtArtist(browseId, name, header?.thumbnail()),
             topSongs = items.filterIsInstance<YtSong>().map { it.copy(artists = it.artists.ifEmpty { listOf(artistRef) }) },
             albums = items.filterIsInstance<YtAlbum>(),
             similarArtists = items.filterIsInstance<YtArtist>().filter { it.browseId != browseId },
+            songsPlaylistId = songsPlaylistId,
         )
+    }
+
+    /** A playlist page ([browseId] starts with "VL"): its first page of songs, about 100. */
+    suspend fun playlist(browseId: String): YtPlaylistPage {
+        val response = post("browse") { put("browseId", browseId) }
+        val header = response.firstObject("musicResponsiveHeaderRenderer")
+            ?: response.firstObject("musicDetailHeaderRenderer")
+            ?: response.firstObject("musicEditablePlaylistDetailHeaderRenderer")
+        val title = header?.get("title").runs().firstOrNull()?.text().orEmpty()
+        val subtitle = (header?.get("straplineTextOne") ?: header?.get("subtitle")).runs()
+            .joinToString("") { it.text().orEmpty() }
+        val songs = parseItems(response).filterIsInstance<YtSong>().distinctBy { it.videoId }
+        return YtPlaylistPage(YtPlaylist(browseId, title, subtitle, header?.thumbnail() ?: songs.firstOrNull()?.thumbnail), songs)
+    }
+
+    /** Playlists from YouTube Music's own (signed-out) home feed: moods, charts and mixes. */
+    suspend fun homePlaylists(): List<YtPlaylist> {
+        val response = post("browse") { put("browseId", "FEmusic_home") }
+        return response.findAll("musicTwoRowItemRenderer")
+            .mapNotNull(::parseItem)
+            .filterIsInstance<YtPlaylist>()
+            .distinctBy { it.browseId }
     }
 
     /** Songs from YouTube Music's own (signed-out) home feed: used when there is no listening history. */
@@ -189,6 +217,12 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
                 thumbnail = thumbnail,
             )
             browseId?.startsWith("UC") == true -> YtArtist(browseId, title, thumbnail)
+            browseId?.startsWith("VL") == true -> YtPlaylist(
+                browseId = browseId,
+                title = title,
+                subtitle = detailRuns.joinToString("") { it.text().orEmpty() },
+                thumbnail = thumbnail,
+            )
             else -> null
         }
     }

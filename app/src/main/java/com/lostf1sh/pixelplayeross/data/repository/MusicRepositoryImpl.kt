@@ -78,6 +78,7 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
 import androidx.paging.filter
+import androidx.paging.insertHeaderItem
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -293,11 +294,33 @@ class MusicRepositoryImpl @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun getPaginatedFavoriteSongs(sortOption: SortOption, storageFilter: StorageFilter): Flow<PagingData<Song>> {
-        return songRepository.getPaginatedFavoriteSongs(sortOption, storageFilter)
+        val catalog = youTubeSongCatalog
+        if (catalog == null || storageFilter == StorageFilter.OFFLINE) {
+            return songRepository.getPaginatedFavoriteSongs(sortOption, storageFilter)
+        }
+        // Liked YouTube songs live in the YouTube catalog, not the songs table: they go first,
+        // newest like first. A new list is made when they change.
+        return catalog.favorites.flatMapLatest { ids ->
+            val liked = likedYouTubeSongs(ids)
+            songRepository.getPaginatedFavoriteSongs(sortOption, storageFilter).map { paging ->
+                liked.asReversed().fold(paging) { acc, song ->
+                    acc.insertHeaderItem(androidx.paging.TerminalSeparatorType.SOURCE_COMPLETE, song)
+                }
+            }
+        }
     }
 
     override suspend fun getFavoriteSongsOnce(storageFilter: StorageFilter): List<Song> {
-        return songRepository.getFavoriteSongsOnce(storageFilter)
+        val local = songRepository.getFavoriteSongsOnce(storageFilter)
+        val catalog = youTubeSongCatalog
+        if (catalog == null || storageFilter == StorageFilter.OFFLINE) return local
+        return likedYouTubeSongs(catalog.favorites.value) + local
+    }
+
+    /** Liked YouTube songs the catalog knows, newest like first. */
+    private fun likedYouTubeSongs(ids: Set<String>): List<Song> {
+        val catalog = youTubeSongCatalog ?: return emptyList()
+        return ids.reversed().mapNotNull(catalog::songForId)
     }
 
     override suspend fun getFavoriteSongsPage(
@@ -318,7 +341,11 @@ class MusicRepositoryImpl @Inject constructor(
     }
 
     override fun getFavoriteSongCountFlow(storageFilter: StorageFilter): Flow<Int> {
-        return songRepository.getFavoriteSongCountFlow(storageFilter)
+        val local = songRepository.getFavoriteSongCountFlow(storageFilter)
+        val catalog = youTubeSongCatalog
+        if (catalog == null || storageFilter == StorageFilter.OFFLINE) return local
+        return combine(local, catalog.favorites) { count, ids -> count + likedYouTubeSongs(ids).size }
+            .distinctUntilChanged()
     }
 
     override fun getSongCountFlow(): Flow<Int> {

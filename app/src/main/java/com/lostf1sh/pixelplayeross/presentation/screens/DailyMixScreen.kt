@@ -312,7 +312,10 @@ fun DailyMixScreen(
                 }
 
                 item(key = "youtube_playlists") {
-                    com.lostf1sh.pixelplayeross.presentation.youtube.YtMixPlaylists(playerViewModel)
+                    com.lostf1sh.pixelplayeross.presentation.youtube.YtMixPlaylists(
+                        playerViewModel = playerViewModel,
+                        onOpenPlaylist = { navController.navigateSafely(Screen.YouTubePlaylist.createRoute(it)) },
+                    )
                 }
 
                 itemsIndexed(

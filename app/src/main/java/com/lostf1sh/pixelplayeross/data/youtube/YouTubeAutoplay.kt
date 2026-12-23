@@ -57,6 +57,18 @@ class YouTubeAutoplay @Inject constructor(
     }
 
     /**
+     * Start radio for a song from the device: it is matched to a YouTube Music song by [title]
+     * and [artist] first. The local song keeps playing; the radio follows it.
+     */
+    suspend fun startRadioForLocal(title: String?, artist: String?): List<YtSong> = guarded {
+        val videoId = matchLocal(title, artist) ?: return@guarded emptyList()
+        mutex.withLock {
+            val radio = newSession(videoId)
+            take(radio, exclude = setOf(videoId), count = FIRST_PAGE_SIZE, skipRecent = false)
+        }
+    }
+
+    /**
      * Up to [count] songs to play after the current song, none of them in [exclude]. Continues the
      * current radio when [seedVideoId] belongs to it, otherwise starts a radio for that song.
      * [seedVideoId] is used for a YouTube song; for a local song [title] and [artist] are searched

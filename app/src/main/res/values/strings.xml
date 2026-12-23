@@ -325,6 +325,9 @@
     <string name="youtube_go_to_artist">Go to artist</string>
     <string name="youtube_more_options">More options</string>
     <string name="youtube_play">Play</string>
+    <string name="youtube_shuffle">Shuffle</string>
+    <string name="youtube_radio">Radio</string>
+    <string name="youtube_see_all">See all</string>
     <string name="youtube_refresh">Refresh</string>
     <string name="youtube_retry">Retry</string>
     <string name="youtube_no_results">No results on YouTube</string>

@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import com.lostf1sh.pixelplayeross.presentation.navigation.TabReselect
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateToTopLevelSafely
 
 import android.os.SystemClock
@@ -204,6 +205,7 @@ private fun PlayerInternalNavigationItemsRow(
                         navController.navigateToTopLevelSafely(itemRoute)
                     } else {
                         lastSearchTapTimestamp = 0L
+                        TabReselect.emit(itemRoute)
                     }
                 }
             }

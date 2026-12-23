@@ -288,6 +288,8 @@ fun HomeScreen(
     val recapHomeCard by recapEntryViewModel.homeCard.collectAsStateWithLifecycle()
 
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    // Tapping the Home tab while it is open scrolls back to the top.
+    com.lostf1sh.pixelplayeross.presentation.navigation.OnTabReselected(Screen.Home.route) { listState.animateScrollToItem(0) }
     val density = LocalDensity.current
     val scrollThresholdPx = remember(density) { with(density) { 180.dp.toPx() } }
     val isScrolledPastThreshold = remember {
@@ -541,15 +543,8 @@ fun HomeScreen(
                         ) {
                             RecentlyPlayedSection(
                                 songs = remember(recentlyPlayedSongs) { recentlyPlayedSongs.toImmutableList() },
-                                onSongClick = { song ->
-                                    if (recentlyPlayedQueue.isNotEmpty()) {
-                                        playerViewModel.playSongs(
-                                            songsToPlay = recentlyPlayedQueue,
-                                            startSong = song,
-                                            queueName = recentlyPlayedQueueName
-                                        )
-                                    }
-                                },
+                                // Like YouTube Music's Listen again: a song plays with its radio after it.
+                                onSongClick = { song -> playerViewModel.startYouTubeRadio(song) },
                                 onSongLongClick = { song ->
                                     songForOptions = HomeSongOptions(song, recentlyPlayedQueue, recentlyPlayedQueueName)
                                 },
@@ -614,13 +609,7 @@ fun HomeScreen(
                         ) {
                             RecentlyAddedSection(
                                 songs = homeMixPreviewSongs,
-                                onSongClick = { song ->
-                                    playerViewModel.showAndPlaySong(
-                                        song = song,
-                                        contextSongs = homeMixPreviewSongs,
-                                        queueName = recentlyAddedQueueName
-                                    )
-                                },
+                                onSongClick = { song -> playerViewModel.startYouTubeRadio(song) },
                                 onSongLongClick = { song ->
                                     songForOptions = HomeSongOptions(
                                         song = song,
@@ -682,15 +671,8 @@ fun HomeScreen(
                         ) {
                             RecentlyPlayedSection(
                                 songs = remember(recentlyPlayedSongs) { recentlyPlayedSongs.toImmutableList() },
-                                onSongClick = { song ->
-                                    if (recentlyPlayedQueue.isNotEmpty()) {
-                                        playerViewModel.playSongs(
-                                            songsToPlay = recentlyPlayedQueue,
-                                            startSong = song,
-                                            queueName = recentlyPlayedQueueName
-                                        )
-                                    }
-                                },
+                                // Like YouTube Music's Listen again: a song plays with its radio after it.
+                                onSongClick = { song -> playerViewModel.startYouTubeRadio(song) },
                                 onSongLongClick = { song ->
                                     songForOptions = HomeSongOptions(song, recentlyPlayedQueue, recentlyPlayedQueueName)
                                 },
@@ -711,13 +693,7 @@ fun HomeScreen(
                         ) {
                             RecentlyAddedSection(
                                 songs = homeMixPreviewSongs,
-                                onSongClick = { song ->
-                                    playerViewModel.showAndPlaySong(
-                                        song = song,
-                                        contextSongs = homeMixPreviewSongs,
-                                        queueName = recentlyAddedQueueName
-                                    )
-                                },
+                                onSongClick = { song -> playerViewModel.startYouTubeRadio(song) },
                                 onSongLongClick = { song ->
                                     songForOptions = HomeSongOptions(
                                         song = song,

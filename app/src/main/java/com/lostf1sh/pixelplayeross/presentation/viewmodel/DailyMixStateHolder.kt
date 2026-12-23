@@ -43,6 +43,8 @@ class DailyMixStateHolder @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val musicRepository: MusicRepository,
     private val youTubeListenStore: com.lostf1sh.pixelplayeross.data.youtube.YouTubeListenStore,
+    /** Adds new songs from YouTube Music radios to the Daily Mix; null leaves it out (tests). */
+    private val mixDiscovery: com.lostf1sh.pixelplayeross.data.youtube.YouTubeMixDiscovery? = null,
 ) {
     private var scope: CoroutineScope? = null
     private var updateJob: Job? = null
@@ -162,9 +164,16 @@ class DailyMixStateHolder @Inject constructor(
 
         // Local and streamed songs are mixed separately, then interleaved, so a big local library
         // can't crowd out what the user actually listens to online (and the other way round).
+        // The Daily Mix also brings new songs: a couple from the radio of each of its first
+        // YouTube songs, right after that song, so the mix flows instead of jumping around.
+        val streamedDaily = dailyMixManager.generateDailyMix(streamedSongs, favoriteIds)
+        val related = mixDiscovery?.relatedFor(
+            mix = streamedDaily,
+            exclude = streamedSongs.mapTo(HashSet()) { it.id },
+        ).orEmpty()
         val mix = interleave(
             dailyMixManager.generateDailyMix(allSongs, favoriteIds),
-            dailyMixManager.generateDailyMix(streamedSongs, favoriteIds),
+            streamedDaily.flatMap { listOf(it) + related[it.id].orEmpty() },
             limit = 30,
         )
         if (!(keepReplacedDailyMix && isKeepingReplacedDailyMix())) {
@@ -189,15 +198,29 @@ class DailyMixStateHolder @Inject constructor(
         userPreferencesRepository.saveYourMixSongIds(yourMix.map { it.id })
     }
 
-    /** Alternates two lists (one from each, then the rest of the longer one), up to [limit]. */
-    private fun interleave(local: List<Song>, streamed: List<Song>, limit: Int): List<Song> {
+    /**
+     * Alternates two lists in runs of [run] songs (then the rest of the longer one), up to
+     * [limit]. Runs rather than single songs keep similar songs together: one at a time made the
+     * mix switch between the library and YouTube, and often genre, on every song.
+     */
+    private fun interleave(local: List<Song>, streamed: List<Song>, limit: Int, run: Int = MIX_RUN): List<Song> {
         val out = ArrayList<Song>(limit)
         val seen = HashSet<String>()
         val a = local.iterator()
         val b = streamed.iterator()
+        fun takeRun(from: Iterator<Song>) {
+            var taken = 0
+            while (taken < run && out.size < limit && from.hasNext()) {
+                val song = from.next()
+                if (seen.add(song.id)) {
+                    out += song
+                    taken++
+                }
+            }
+        }
         while (out.size < limit && (a.hasNext() || b.hasNext())) {
-            if (a.hasNext()) a.next().let { if (seen.add(it.id)) out += it }
-            if (out.size < limit && b.hasNext()) b.next().let { if (seen.add(it.id)) out += it }
+            takeRun(a)
+            takeRun(b)
         }
         return out
     }
@@ -346,6 +369,9 @@ internal fun isDifferentDay(
 ): Boolean =
     Instant.ofEpochMilli(firstMillis).atZone(zoneId).toLocalDate() !=
         Instant.ofEpochMilli(secondMillis).atZone(zoneId).toLocalDate()
+
+/** Songs in a row from one side (library or YouTube) when the mixes are interleaved. */
+private const val MIX_RUN = 3
 
 /** New YouTube plays needed before the mixes are remade the same day. */
 private const val LISTENS_BEFORE_REMIX = 3

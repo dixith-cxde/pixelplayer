@@ -9,6 +9,8 @@ import com.lostf1sh.pixelplayeross.data.youtube.YouTubeRecommender
 import com.lostf1sh.pixelplayeross.data.youtube.YtAlbumPage
 import com.lostf1sh.pixelplayeross.data.youtube.YtArtistPage
 import com.lostf1sh.pixelplayeross.data.youtube.YtHomeFeed
+import com.lostf1sh.pixelplayeross.data.youtube.YtPlaylist
+import com.lostf1sh.pixelplayeross.data.youtube.YtPlaylistPage
 import com.lostf1sh.pixelplayeross.data.youtube.YtSearchResult
 import com.lostf1sh.pixelplayeross.data.youtube.YtSong
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -65,6 +67,23 @@ class YouTubeViewModel @Inject constructor(
 
     private val _home = MutableStateFlow(YtUiState<YtHomeFeed>())
     val home: StateFlow<YtUiState<YtHomeFeed>> = _home.asStateFlow()
+
+    /** Real playlists from YouTube Music's home feed (moods, charts, mixes). */
+    private val _playlists = MutableStateFlow<List<YtPlaylist>>(emptyList())
+    val playlists: StateFlow<List<YtPlaylist>> = _playlists.asStateFlow()
+
+    fun loadPlaylists() {
+        if (_playlists.value.isNotEmpty()) return
+        viewModelScope.launch {
+            _playlists.value = try {
+                innerTube.homePlaylists()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.w(e, "YouTube playlists failed")
+                emptyList()
+            }
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -128,9 +147,39 @@ class YouTubeArtistViewModel @Inject constructor(
     private val _state = MutableStateFlow(YtUiState<YtArtistPage>())
     val state: StateFlow<YtUiState<YtArtistPage>> = _state.asStateFlow()
 
+    /** Every song of the artist (the "See all" playlist), for Play and Shuffle; empty until loaded. */
+    private val _allSongs = MutableStateFlow<List<YtSong>>(emptyList())
+    val allSongs: StateFlow<List<YtSong>> = _allSongs.asStateFlow()
+
     init { reload() }
 
     fun reload() {
-        viewModelScope.launch { _state.load { innerTube.artist(browseId) } }
+        viewModelScope.launch {
+            _state.load { innerTube.artist(browseId) }
+            val playlistId = _state.value.data?.songsPlaylistId ?: return@launch
+            _allSongs.value = try {
+                innerTube.playlist(playlistId).songs
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.w(e, "YouTube artist songs failed")
+                emptyList()
+            }
+        }
+    }
+}
+
+@HiltViewModel
+class YouTubePlaylistViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val innerTube: InnerTubeClient,
+) : ViewModel() {
+    private val browseId: String = checkNotNull(savedStateHandle["browseId"])
+    private val _state = MutableStateFlow(YtUiState<YtPlaylistPage>())
+    val state: StateFlow<YtUiState<YtPlaylistPage>> = _state.asStateFlow()
+
+    init { reload() }
+
+    fun reload() {
+        viewModelScope.launch { _state.load { innerTube.playlist(browseId) } }
     }
 }

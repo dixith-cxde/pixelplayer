@@ -713,6 +713,20 @@ fun AppNavigation(
                 }
             }
             composable(
+                Screen.YouTubePlaylist.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.lostf1sh.pixelplayeross.presentation.youtube.YouTubePlaylistScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel
+                    )
+                }
+            }
+            composable(
                 Screen.CloudDownloads.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },

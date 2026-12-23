@@ -322,10 +322,26 @@ fun YtRecentSearches(
 @Composable
 fun YtMixPlaylists(
     playerViewModel: PlayerViewModel,
+    /** Opens a YouTube Music playlist page; with it, real playlists get their own row. */
+    onOpenPlaylist: ((String) -> Unit)? = null,
     viewModel: YouTubeViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel(),
 ) {
     val home by viewModel.home.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(Unit) { if (home.data == null) viewModel.loadHome() }
+    val realPlaylists by viewModel.playlists.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (home.data == null) viewModel.loadHome()
+        if (onOpenPlaylist != null) viewModel.loadPlaylists()
+    }
+    if (onOpenPlaylist != null && realPlaylists.isNotEmpty()) {
+        Column {
+            YtSectionHeader("On YouTube Music")
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(realPlaylists, key = { it.browseId }) { playlist ->
+                    YtCard(playlist.title, playlist.subtitle, playlist.thumbnail, onClick = { onOpenPlaylist(playlist.browseId) })
+                }
+            }
+        }
+    }
     val feed = home.data ?: return
     val playlists = androidx.compose.runtime.remember(feed) {
         buildList {

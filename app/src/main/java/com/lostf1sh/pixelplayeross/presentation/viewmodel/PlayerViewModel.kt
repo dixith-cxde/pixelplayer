@@ -309,17 +309,22 @@ class PlayerViewModel @Inject constructor(
     private var youTubeRadioJob: Job? = null
 
     /**
-     * YouTube Music's Start radio for a YouTube song: plays [song] (or keeps it playing when it is
-     * already the current song) and queues its radio after it, replacing the songs that were next.
+     * YouTube Music's Start radio: plays [song] (or keeps it playing when it is already the
+     * current song) and queues its radio after it, replacing the songs that were next. Works for
+     * songs on the device too: they are matched to a YouTube Music song for the radio.
      */
     fun startYouTubeRadio(song: Song) {
-        val videoId = com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseMediaId(song.id) ?: return
+        val videoId = com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseMediaId(song.id)
         if (stablePlayerState.value.currentSong?.id != song.id) {
             playSongs(listOf(song), song, context.getString(R.string.youtube_radio_queue_name, song.title))
         }
         youTubeRadioJob?.cancel()
         youTubeRadioJob = viewModelScope.launch {
-            val radio = youTubeAutoplay.startRadio(videoId)
+            val radio = if (videoId != null) {
+                youTubeAutoplay.startRadio(videoId)
+            } else {
+                youTubeAutoplay.startRadioForLocal(song.title, song.artist)
+            }
             if (radio.isEmpty()) {
                 _toastEvents.emit(context.getString(R.string.youtube_radio_failed))
                 return@launch

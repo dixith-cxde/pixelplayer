@@ -12,6 +12,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.paging.compose.LazyPagingItems
+import com.lostf1sh.pixelplayeross.presentation.navigation.OnTabReselected
+import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -30,6 +32,8 @@ private const val RESTORE_TIMEOUT_MS = 5_000L
 @Composable
 internal fun rememberRestoredLazyListState(items: LazyPagingItems<*>): LazyListState {
     val state = remember { LazyListState() }
+    // Tapping the Library tab while it is open scrolls back to the top.
+    OnTabReselected(Screen.Library.route) { state.animateScrollToItem(0) }
     RestoreScroll(items, { state.firstVisibleItemIndex }, { state.firstVisibleItemScrollOffset },
         { index, offset -> state.scrollToItem(index, offset) })
     return state
@@ -38,6 +42,8 @@ internal fun rememberRestoredLazyListState(items: LazyPagingItems<*>): LazyListS
 @Composable
 internal fun rememberRestoredLazyGridState(items: LazyPagingItems<*>): LazyGridState {
     val state = remember { LazyGridState() }
+    // Tapping the Library tab while it is open scrolls back to the top.
+    OnTabReselected(Screen.Library.route) { state.animateScrollToItem(0) }
     RestoreScroll(items, { state.firstVisibleItemIndex }, { state.firstVisibleItemScrollOffset },
         { index, offset -> state.scrollToItem(index, offset) })
     return state

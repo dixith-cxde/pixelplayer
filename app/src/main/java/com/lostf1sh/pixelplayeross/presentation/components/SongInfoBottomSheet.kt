@@ -153,8 +153,9 @@ fun SongInfoBottomSheet(
     val isCloudSong = remember(song.contentUriString) { CloudOfflineRepository.isCloudSong(song) }
     // Streamed YouTube songs: no file to share, delete, tag or set as a ringtone.
     val isStreamOnly = remember(song.contentUriString) { song.contentUriString.startsWith("youtube://") }
-    // Start radio for every YouTube song, wherever this sheet opens (player, library, playlists...).
-    val radioPlayerViewModel: PlayerViewModel? = if (isStreamOnly) sharedPlayerViewModel() else null
+    // Start radio for every song, wherever this sheet opens (player, library, playlists...).
+    // Songs on the device are matched to a YouTube Music song for their radio.
+    val radioPlayerViewModel: PlayerViewModel = sharedPlayerViewModel()
     val offlineFilePath = offlineDownload?.takeIf {
         it.sourceUri == song.contentUriString && it.status == OfflineDownloadStatus.COMPLETE
     }?.localPath
@@ -731,7 +732,7 @@ fun SongInfoBottomSheet(
                                             }
                                         }
 
-                                        radioPlayerViewModel?.let { player ->
+                                        radioPlayerViewModel.let { player ->
                                             item {
                                                 FilledTonalButton(
                                                     modifier = Modifier

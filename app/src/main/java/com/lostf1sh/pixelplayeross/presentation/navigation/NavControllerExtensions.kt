@@ -48,6 +48,14 @@ fun NavController.navigateSafelyReplacing(
 
 fun NavController.navigateToTopLevelSafely(route: String): Boolean {
     val startDestinationId = runCatching { graph.startDestinationId }.getOrNull() ?: return false
+    // Tapping the tab you are already inside (e.g. Search while on an album opened from search)
+    // goes back to that tab's own screen instead of restoring the page you were on.
+    // The start tab is left out: it is always at the bottom of the stack, and the normal path
+    // below already returns to it while keeping the other tab's state.
+    val inThisTab = route != graph.startDestinationRoute &&
+        currentDestination?.route != route &&
+        runCatching { getBackStackEntry(route) }.isSuccess
+    if (inThisTab) return popBackStack(route, inclusive = false)
     navigate(route) {
         popUpTo(startDestinationId) {
             saveState = true
