@@ -69,6 +69,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -270,7 +274,8 @@ class MusicService : MediaSessionService() {
         const val EXTRA_FORCE_FOREGROUND_ON_START =
             "com.pixel.player.extra.FORCE_FOREGROUND_ON_START"
         private const val PLAYBACK_SNAPSHOT_DEBOUNCE_MS = 1500L
-        private const val FORCED_WIDGET_STATE_DEBOUNCE_MS = 250L
+        private const val WIDGET_COALESCE_MS = 60L
+        private const val WIDGET_FAST_PATH_MS = 150L
         private const val MEDIA_SESSION_BUTTON_DEBOUNCE_MS = 250L
         private const val DEFERRED_SERVICE_STARTUP_WORK_DELAY_MS = 1_000L
         private const val PAUSED_RESTORE_PREPARE_QUEUE_LIMIT = 50
@@ -1679,24 +1684,33 @@ class MusicService : MediaSessionService() {
     private var followUpMediaSessionUiRefreshJob: Job? = null
     private var mediaSessionButtonRefreshJob: Job? = null
     private var lastAppliedMediaButtonSignature: String? = null
-    private val widgetStateDebounceMs = 300L
+    /** Wakes the widget worker; conflated, so a burst of player events is one update. */
+    private val widgetUpdateSignal = Channel<Unit>(Channel.CONFLATED)
 
+    /**
+     * Queues a widget redraw. One worker handles the requests one after another
+     * and never cancels a build in progress: before, every play/pause, buffering
+     * or metadata event cancelled the running build (artwork load, colors), so
+     * on a busy song change the widget could lag for seconds.
+     */
+    @Suppress("UNUSED_PARAMETER")
     private fun requestWidgetFullUpdate(force: Boolean = false) {
-        debouncedWidgetUpdateJob?.cancel()
-        debouncedWidgetUpdateJob = serviceScope.launch {
-            val debounceMs = if (force) {
-                FORCED_WIDGET_STATE_DEBOUNCE_MS
-            } else {
-                widgetStateDebounceMs
+        if (debouncedWidgetUpdateJob?.isActive != true) {
+            debouncedWidgetUpdateJob = serviceScope.launch {
+                for (signal in widgetUpdateSignal) {
+                    // Let a burst of events (song change + metadata + play) land first.
+                    delay(WIDGET_COALESCE_MS)
+                    widgetUpdateSignal.tryReceive()
+                    runCatching { processWidgetUpdateInternal() }
+                        .onFailure { Timber.tag(TAG).e(it, "Widget update failed") }
+                }
             }
-            if (debounceMs > 0L) {
-                delay(debounceMs)
-            }
-            processWidgetUpdateInternal()
         }
+        widgetUpdateSignal.trySend(Unit)
     }
 
     private var lastWidgetPlayerInfo: PlayerInfo? = null
+    private var lastWidgetMediaId: String? = null
 
     private fun shouldUpdateWidget(old: PlayerInfo, new: PlayerInfo): Boolean {
         if (old.songTitle != new.songTitle) return true
@@ -1705,27 +1719,57 @@ class MusicService : MediaSessionService() {
         if (old.albumArtUri != new.albumArtUri) return true
         if ((old.albumArtBitmapData == null) != (new.albumArtBitmapData == null)) return true
         if (old.isFavorite != new.isFavorite) return true
-        if (old.queue != new.queue) return true
         if (old.themeColors != new.themeColors) return true
-        if (old.isShuffleEnabled != new.isShuffleEnabled) return true
-        if (old.repeatMode != new.repeatMode) return true
-        // The widget shows no progress, so position and duration changes
-        // alone don't redraw it.
+        // The widget shows no progress, queue, shuffle or repeat, so those
+        // changes alone don't redraw it.
         return false
     }
 
-    private suspend fun processWidgetUpdateInternal() {
-        val playerInfo = buildPlayerInfo()
-        val oldInfo = lastWidgetPlayerInfo
-
-        val shouldUpdateWidgets = oldInfo == null || shouldUpdateWidget(oldInfo, playerInfo)
-        if (shouldUpdateWidgets) {
-            lastWidgetPlayerInfo = playerInfo
-            updateGlanceWidgets(playerInfo)
+    private suspend fun pushWidgetIfChanged(info: PlayerInfo, mediaId: String?) {
+        val old = lastWidgetPlayerInfo
+        if (old == null || mediaId != lastWidgetMediaId || shouldUpdateWidget(old, info)) {
+            lastWidgetPlayerInfo = info
+            lastWidgetMediaId = mediaId
+            updateGlanceWidgets(info)
         }
     }
 
-    private suspend fun buildPlayerInfo(): PlayerInfo {
+    private suspend fun processWidgetUpdateInternal() = coroutineScope {
+        val full = async { buildPlayerInfo() }
+        // Artwork and colors can take a while (network art, palette). If they
+        // aren't ready quickly, show the new title / play state now and fill
+        // in the art when it arrives.
+        val ready = withTimeoutOrNull(WIDGET_FAST_PATH_MS) { full.await() }
+        if (ready == null) {
+            val (quick, quickId) = buildQuickPlayerInfo()
+            pushWidgetIfChanged(quick, quickId)
+        }
+        val (info, mediaId) = ready ?: full.await()
+        pushWidgetIfChanged(info, mediaId)
+    }
+
+    /** Title, artist and state straight from the player; art and colors only if still the same song. */
+    private suspend fun buildQuickPlayerInfo(): Pair<PlayerInfo, String?> {
+        val player = engine.masterPlayer
+        val (item, isPlaying) = withContext(Dispatchers.Main) {
+            player.currentMediaItem to player.isPlaying
+        }
+        val mediaId = item?.mediaId
+        val previous = lastWidgetPlayerInfo
+        val sameSong = previous != null && mediaId == lastWidgetMediaId
+        return PlayerInfo(
+            songTitle = item?.mediaMetadata?.title?.toString().orEmpty(),
+            artistName = item?.mediaMetadata?.artist?.toString().orEmpty(),
+            isPlaying = isPlaying,
+            albumArtUri = if (sameSong) previous?.albumArtUri else null,
+            albumArtBitmapData = if (sameSong) previous?.albumArtBitmapData else null,
+            isFavorite = isSongFavorite(mediaId),
+            // Keep the colors so the buttons don't flash to the default theme.
+            themeColors = previous?.themeColors,
+        ) to mediaId
+    }
+
+    private suspend fun buildPlayerInfo(): Pair<PlayerInfo, String?> {
         val player = engine.masterPlayer
         var currentItem: MediaItem? = null
         var isPlaying = false
@@ -1828,65 +1872,6 @@ class MusicService : MediaSessionService() {
             )
         }
         val isFavorite = isSongFavorite(mediaId)
-        val queueItems = mutableListOf<com.lostf1sh.pixelplayeross.data.model.QueueItem>()
-        // Follow the player's actual navigation order so shuffle and repeat-all previews match.
-        if (!snapshotTimeline.isEmpty) {
-            val window = Timeline.Window()
-            val previewIndices = widgetQueuePreviewIndices(
-                firstIndex = snapshotNextWindowIndex,
-                limit = 4,
-                nextIndex = { currentIndex ->
-                    if (currentIndex !in 0 until snapshotTimeline.windowCount) {
-                        C.INDEX_UNSET
-                    } else {
-                        snapshotTimeline.getNextWindowIndex(
-                            currentIndex,
-                            repeatMode,
-                            snapshotShuffleModeEnabled,
-                        )
-                    }
-                },
-            )
-
-            for (index in previewIndices) {
-                if (index !in 0 until snapshotTimeline.windowCount) continue
-                snapshotTimeline.getWindow(index, window)
-                val mediaItem = window.mediaItem
-                val metadataTitle = mediaItem.mediaMetadata.title?.toString()?.trim().orEmpty()
-                val metadataArtist = mediaItem.mediaMetadata.artist?.toString()?.trim().orEmpty()
-                val initialQueueArtworkUri = resolveWidgetArtworkUriCandidates(mediaItem.mediaMetadata)
-                    .firstOrNull()
-                val isProviderArtwork = initialQueueArtworkUri?.scheme?.lowercase() == "content" &&
-                    initialQueueArtworkUri.authority == "$packageName.provider"
-                val needsRepositoryFallback = metadataTitle.isBlank() ||
-                    metadataArtist.isBlank() ||
-                    initialQueueArtworkUri == null ||
-                    isProviderArtwork
-                val repositorySong = if (needsRepositoryFallback) {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            musicRepository.getSong(mediaItem.mediaId).first()
-                        }
-                    }.getOrNull()
-                } else {
-                    null
-                }
-                val queueArtworkUri = when {
-                    initialQueueArtworkUri == null -> repositoryArtworkUri(repositorySong)
-                    isProviderArtwork -> repositoryArtworkUri(repositorySong) ?: initialQueueArtworkUri
-                    else -> initialQueueArtworkUri
-                }
-
-                mediaItem.toWidgetQueueItem(
-                    fallbackTitle = repositorySong?.title
-                        .orEmpty()
-                        .ifBlank { getString(R.string.unknown_song_title) },
-                    fallbackArtist = repositorySong?.displayArtist.orEmpty(),
-                    fallbackArtworkUri = queueArtworkUri?.toString(),
-                )?.let(queueItems::add)
-            }
-        }
-
         return PlayerInfo(
             songTitle = title,
             artistName = artist,
@@ -1896,11 +1881,11 @@ class MusicService : MediaSessionService() {
             currentPositionMs = currentPosition,
             totalDurationMs = totalDuration,
             isFavorite = isFavorite,
-            queue = queueItems,
+            queue = emptyList(),
             themeColors = widgetColors,
             isShuffleEnabled = shuffleEnabled,
             repeatMode = repeatMode,
-        )
+        ) to mediaId
     }
 
     private var cachedSchemeArtUri: String? = null
