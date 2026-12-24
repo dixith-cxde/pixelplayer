@@ -116,7 +116,7 @@
     <string name="could_not_find_artist">Could not find the artist</string>
     <string name="no_valid_songs">No valid songs found to play</string>
 
-    <string name="glance_widget_description">Now playing record. Resize it for title and skip buttons.</string>
+    <string name="glance_widget_description">Now playing record with play and like. Resize it for title and skip buttons.</string>
     <string name="widget_nothing_playing">Nothing playing</string>
     <string name="widget_like">Like</string>
     <string name="widget_unlike">Remove like</string>

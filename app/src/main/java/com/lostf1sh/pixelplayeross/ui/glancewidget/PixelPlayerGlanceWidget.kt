@@ -11,6 +11,7 @@ import android.graphics.Shader
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -56,21 +57,50 @@ import timber.log.Timber
 
 /**
  * The app's one home screen widget: a round "record" of the current song's
- * artwork, with play/pause and like buttons sitting on its edge.
+ * artwork, with a big play/pause button on its lower-left edge and a like
+ * button on its upper-right edge.
  *
- * - Square sizes (2x2 and up) show only the record.
+ * - Square sizes (2x2 and up) show only the record, scaled to the cell.
  * - Wide sizes add title, artist and skip buttons beside it on a pill card.
  * - Tall sizes add title and artist under it on a card.
  *
  * Shapes come from oval/rounded drawables and a pre-cropped circular bitmap,
  * not from cornerRadius, so they stay round on Android 11 too.
  *
+ * Sizing is [SizeMode.Responsive]: Glance builds one layout per size below and
+ * Android itself picks the largest one that fits the widget. With Exact the
+ * app only redraws when the launcher reports a resize, and many launchers
+ * don't, so the record stayed at its first size.
+ *
  * MusicService writes [PlayerInfo] into the widget state on every song,
  * play/pause, like and artwork change, so the widget follows playback on its own.
  */
 class PixelPlayerGlanceWidget : GlanceAppWidget() {
 
-    override val sizeMode = SizeMode.Exact
+    // At most 16 sizes (RemoteViews limit).
+    override val sizeMode = SizeMode.Responsive(
+        setOf(
+            // Square record, 2x2 and up.
+            DpSize(110.dp, 110.dp),
+            DpSize(130.dp, 130.dp),
+            DpSize(150.dp, 150.dp),
+            DpSize(170.dp, 170.dp),
+            DpSize(190.dp, 190.dp),
+            DpSize(215.dp, 215.dp),
+            DpSize(240.dp, 240.dp),
+            DpSize(270.dp, 270.dp),
+            DpSize(300.dp, 300.dp),
+            DpSize(340.dp, 340.dp),
+            // Wide pill with text and skip buttons.
+            DpSize(250.dp, 110.dp),
+            DpSize(320.dp, 110.dp),
+            DpSize(300.dp, 150.dp),
+            DpSize(380.dp, 170.dp),
+            // Tall card with text under the record.
+            DpSize(150.dp, 230.dp),
+            DpSize(200.dp, 290.dp),
+        )
+    )
     override val stateDefinition = PlayerInfoStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -89,6 +119,7 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
 }
 
 private val CARD_PADDING = 10.dp
+private const val ART_PX = 420
 private val TEXT_BLOCK_HEIGHT = 46.dp
 
 @Composable
@@ -104,7 +135,7 @@ private fun NowPlaying(info: PlayerInfo) {
             modifier = GlanceModifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            Record(info = info, diameter = min(size.width, size.height) - 4.dp)
+            Record(info = info, side = min(size.width, size.height))
         }
     }
 }
@@ -125,7 +156,7 @@ private fun WideLayout(info: PlayerInfo) {
             .padding(CARD_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Record(info = info, diameter = diameter)
+        Record(info = info, side = diameter)
         Spacer(GlanceModifier.width(14.dp))
         Column(
             modifier = GlanceModifier.defaultWeight(),
@@ -177,7 +208,7 @@ private fun TallLayout(info: PlayerInfo) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Record(info = info, diameter = diameter)
+        Record(info = info, side = diameter)
         Spacer(GlanceModifier.height(8.dp))
         SongText(info = info, big = size.width >= 200.dp, align = TextAlign.Center)
     }
@@ -212,55 +243,66 @@ private fun SongText(info: PlayerInfo, big: Boolean, align: TextAlign) {
 }
 
 /**
- * The record: artwork cropped to a circle inside a thin rim, play/pause on the
- * lower-right edge and like on the upper-right edge. Tapping the art opens the app.
+ * The record, laid out in a square box of [side]: circular artwork (0.82 of the
+ * box) in the middle, a rounded-square play button (0.365) in the lower-left
+ * corner and a round like button (0.29) in the upper-right corner. Both buttons
+ * overlap the artwork's edge. The play button turns into a circle while playing,
+ * like the player screen's button. Tapping the art opens the app.
  *
- * The buttons are placed in the corners of the record's square box; a circle
- * of 0.29 x diameter in a corner has its centre on the record's edge.
+ * Everything is a fraction of [side], so the whole thing scales with the cell.
  */
 @Composable
-private fun Record(info: PlayerInfo, diameter: Dp) {
-    if (diameter <= 0.dp) return
-    val context = LocalContext.current
-    val playSize = diameter * 0.29f
-    val likeSize = diameter * 0.21f
-    val likeInset = diameter * 0.04f
+private fun Record(info: PlayerInfo, side: Dp) {
+    // Launchers may give the widget a bit less room than the size Android picked
+    // the layout for (cell padding, rounding). The buttons sit in the corners, so
+    // keep a margin or their outer edge gets clipped.
+    val margin = (side * 0.07f).coerceAtLeast(6.dp)
+    Box(
+        modifier = GlanceModifier.size(side).padding(margin),
+        contentAlignment = Alignment.Center,
+    ) {
+        RecordContent(info = info, side = side - margin * 2)
+    }
+}
 
-    Box(modifier = GlanceModifier.size(diameter)) {
+@Composable
+private fun RecordContent(info: PlayerInfo, side: Dp) {
+    if (side <= 0.dp) return
+    val context = LocalContext.current
+    val artInset = side * 0.09f
+    val playSize = side * 0.365f
+    val likeSize = side * 0.29f
+
+    Box(modifier = GlanceModifier.size(side)) {
         Box(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .background(
-                    imageProvider = ImageProvider(R.drawable.widget_np_circle),
-                    colorFilter = ColorFilter.tint(GlanceTheme.colors.surfaceVariant),
-                )
-                .clickable(openApp()),
+            modifier = GlanceModifier.fillMaxSize().padding(artInset),
             contentAlignment = Alignment.Center,
         ) {
-            RecordArt(info = info, diameter = diameter * 0.94f)
+            Box(modifier = GlanceModifier.fillMaxSize().clickable(openApp())) {
+                RecordArt(info = info, diameter = side - artInset * 2)
+            }
         }
 
-        Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-            CircleButton(
-                diameter = playSize,
-                background = GlanceTheme.colors.primary,
-                iconTint = GlanceTheme.colors.onPrimary,
-                ring = GlanceTheme.colors.surface,
+        Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+            ShapeButton(
+                size = playSize,
+                shape = if (info.isPlaying) R.drawable.widget_np_circle else R.drawable.widget_np_squircle,
+                background = GlanceTheme.colors.primaryContainer,
+                iconTint = GlanceTheme.colors.onPrimaryContainer,
+                iconScale = 0.42f,
                 icon = if (info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
                 description = context.getString(if (info.isPlaying) R.string.cd_pause else R.string.cd_play),
                 action = playerAction(PlayerActions.PLAY_PAUSE),
             )
         }
 
-        Box(
-            modifier = GlanceModifier.fillMaxSize().padding(top = likeInset, end = likeInset),
-            contentAlignment = Alignment.TopEnd,
-        ) {
-            CircleButton(
-                diameter = likeSize,
-                background = GlanceTheme.colors.secondaryContainer,
-                iconTint = GlanceTheme.colors.onSecondaryContainer,
-                ring = GlanceTheme.colors.surface,
+        Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
+            ShapeButton(
+                size = likeSize,
+                shape = R.drawable.widget_np_circle,
+                background = GlanceTheme.colors.tertiaryContainer,
+                iconTint = GlanceTheme.colors.onTertiaryContainer,
+                iconScale = 0.46f,
                 icon = if (info.isFavorite) R.drawable.round_favorite_24 else R.drawable.round_favorite_border_24,
                 description = context.getString(if (info.isFavorite) R.string.widget_unlike else R.string.widget_like),
                 action = playerAction(PlayerActions.FAVORITE),
@@ -270,9 +312,41 @@ private fun Record(info: PlayerInfo, diameter: Dp) {
 }
 
 @Composable
+private fun ShapeButton(
+    size: Dp,
+    shape: Int,
+    background: ColorProvider,
+    iconTint: ColorProvider,
+    iconScale: Float,
+    icon: Int,
+    description: String,
+    action: Action,
+) {
+    Box(
+        modifier = GlanceModifier
+            .size(size)
+            .background(
+                imageProvider = ImageProvider(shape),
+                colorFilter = ColorFilter.tint(background),
+            )
+            .clickable(action),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            provider = ImageProvider(icon),
+            contentDescription = description,
+            modifier = GlanceModifier.size(size * iconScale),
+            colorFilter = ColorFilter.tint(iconTint),
+        )
+    }
+}
+
+@Composable
 private fun RecordArt(info: PlayerInfo, diameter: Dp) {
     val context = LocalContext.current
-    val px = (diameter.value * context.resources.displayMetrics.density).toInt().coerceIn(48, 560)
+    // One fixed size for every layout and widget size: the responsive variants
+    // then share one cached Bitmap instead of carrying one each.
+    val px = ART_PX
     val art = remember(info.albumArtBitmapData, info.albumArtUri, px) {
         circularArtwork(context, info.albumArtBitmapData, info.albumArtUri, px)
     }
@@ -311,41 +385,16 @@ private fun CircleButton(
     icon: Int,
     description: String,
     action: Action,
-    ring: ColorProvider? = null,
-) {
-    val inner = if (ring != null) diameter * 0.86f else diameter
-    Box(
-        modifier = GlanceModifier
-            .size(diameter)
-            .let { m ->
-                if (ring != null) {
-                    m.background(
-                        imageProvider = ImageProvider(R.drawable.widget_np_circle),
-                        colorFilter = ColorFilter.tint(ring),
-                    )
-                } else m
-            }
-            .clickable(action),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = GlanceModifier
-                .size(inner)
-                .background(
-                    imageProvider = ImageProvider(R.drawable.widget_np_circle),
-                    colorFilter = ColorFilter.tint(background),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                provider = ImageProvider(icon),
-                contentDescription = description,
-                modifier = GlanceModifier.size(inner * 0.5f),
-                colorFilter = ColorFilter.tint(iconTint),
-            )
-        }
-    }
-}
+) = ShapeButton(
+    size = diameter,
+    shape = R.drawable.widget_np_circle,
+    background = background,
+    iconTint = iconTint,
+    iconScale = 0.5f,
+    icon = icon,
+    description = description,
+    action = action,
+)
 
 private fun openApp(): Action = actionStartActivity<MainActivity>()
 

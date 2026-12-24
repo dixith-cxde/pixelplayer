@@ -1,25 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Widget picker preview, same proportions as the 2x2 record: art 0.82,
+     play 0.365 (lower left, rounded square), like 0.29 (upper right). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:width="120dp" android:height="120dp">
-        <shape android:shape="oval"><solid android:color="#FF2B2930" /></shape>
-    </item>
-    <item android:width="113dp" android:height="113dp" android:gravity="center">
+    <item android:width="98dp" android:height="98dp" android:gravity="center">
         <shape android:shape="oval">
             <gradient android:startColor="#FF7A5AF8" android:endColor="#FFE0567A" android:angle="315" />
         </shape>
     </item>
-    <item android:width="35dp" android:height="35dp" android:gravity="bottom|end">
-        <shape android:shape="oval"><solid android:color="#FF2B2930" /></shape>
-    </item>
-    <item android:width="30dp" android:height="30dp" android:gravity="bottom|end" android:right="2.5dp" android:bottom="2.5dp">
+    <item android:width="44dp" android:height="44dp" android:gravity="bottom|start"
+        android:drawable="@drawable/widget_np_squircle_preview" />
+    <item android:width="18dp" android:height="18dp" android:gravity="bottom|start" android:left="13dp" android:bottom="13dp"
+        android:drawable="@drawable/widget_np_play_preview" />
+    <item android:width="35dp" android:height="35dp" android:gravity="top|end">
         <shape android:shape="oval"><solid android:color="#FFEADDFF" /></shape>
     </item>
-    <item android:width="16dp" android:height="16dp" android:gravity="bottom|end" android:right="9.5dp" android:bottom="9.5dp"
-        android:drawable="@drawable/rounded_play_arrow_filled_24" />
-    <item android:width="25dp" android:height="25dp" android:gravity="top|end" android:top="5dp" android:right="5dp">
-        <shape android:shape="oval"><solid android:color="#FF2B2930" /></shape>
-    </item>
-    <item android:width="21dp" android:height="21dp" android:gravity="top|end" android:top="7dp" android:right="7dp">
-        <shape android:shape="oval"><solid android:color="#FF4A4458" /></shape>
-    </item>
+    <item android:width="16dp" android:height="16dp" android:gravity="top|end" android:top="9.5dp" android:right="9.5dp"
+        android:drawable="@drawable/round_favorite_border_24" />
 </layer-list>
