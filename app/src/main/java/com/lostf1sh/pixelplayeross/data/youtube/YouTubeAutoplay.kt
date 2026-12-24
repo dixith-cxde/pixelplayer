@@ -1,177 +1,227 @@
 package com.lostf1sh.pixelplayeross.data.youtube
 
+import android.content.Context
+import com.lostf1sh.pixelplayeross.data.ListeningHistory
 import com.lostf1sh.pixelplayeross.data.model.Song
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import timber.log.Timber
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Enough of a radio to pick it up again after the app was closed. */
+@Serializable
+private data class SavedRadio(val seedSongId: String, val seedVideoId: String, val queued: List<String>)
+
 /**
- * Radio-style autoplay that works the way YouTube Music's own does.
+ * Radio and autoplay. A radio stays with the song it was started from until the user picks
+ * something else: it mixes that artist's songs and album, similar artists the user listens to,
+ * and well-known songs by similar artists (see [RadioStation]).
  *
- * Playing a song starts its radio (the "RDAMVM<videoId>" queue YouTube Music builds from listeners'
- * co-plays: the same genre, the artist's well-known songs and similar artists). When the queue runs
- * low, the same radio is extended with its next page, so it stays close to the song you started
- * from. The old way, a new radio from whatever song happened to be playing, drifted further from
- * the starting song with each top-up.
- *
- * A new radio starts only when the playing song is not part of the current one (you picked
- * something else). Local songs are matched to a YouTube Music song first. Fan re-uploads are left
- * out while official songs are available, and songs already queued or played by recent radios are
- * skipped.
+ * YouTube Music's own radio wanders off after its first page, and starting a new one from
+ * whatever plays when the queue runs low drifts one step further each time. So its radio is only
+ * used to find similar songs, and later top-ups come from the seed's similar artists.
  */
 @Singleton
 class YouTubeAutoplay @Inject constructor(
+    @ApplicationContext context: Context,
     private val innerTube: InnerTubeClient,
     private val songCatalog: YouTubeSongCatalog,
+    private val listeningHistory: ListeningHistory,
 ) {
-    private class RadioSession(val seedVideoId: String) {
-        /** Every song this radio has returned so far, the seed included. */
-        val members = LinkedHashSet<String>()
-        /** Songs fetched but not handed out yet, in the radio's order. */
-        val pending = ArrayDeque<YtSong>()
-        var continuation: String? = null
-        var emptyPages = 0
-    }
+    private class Session(
+        val seedSongId: String,
+        val seedVideoId: String,
+        val station: RadioStation,
+        /** Similar artists whose top songs have not been loaded yet, closest first. */
+        val moreArtists: ArrayDeque<YtArtist>,
+        var continuation: String?,
+        /** Song ids this radio has queued. */
+        val queued: LinkedHashSet<String>,
+    )
 
+    private val savedFile = File(context.filesDir, "youtube_radio.json")
+    private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
-    private var session: RadioSession? = null
+    private var session: Session? = null
 
-    /** Video ids handed out by recent radios, oldest first, so a new radio doesn't replay them. */
+    /** Song ids queued by recent radios, oldest first, so a new radio suggests something else. */
     private val recentlyQueued = LinkedHashSet<String>()
 
     /** YouTube match for a local song, so a seed isn't searched twice. */
     private val localMatches = HashMap<String, String?>()
 
     /**
-     * Starts a new radio for [videoId] (the Start radio action, or tapping a song in search) and
-     * returns its first page without the seed: about 50 songs.
+     * Starts a new radio for [song] and returns the songs to play after it. A song on the device
+     * is matched to a YouTube Music song by title and artist first.
      */
-    suspend fun startRadio(videoId: String): List<YtSong> = guarded {
+    suspend fun startRadio(song: Song): List<Song> = guarded {
         mutex.withLock {
-            val radio = newSession(videoId)
-            take(radio, exclude = setOf(videoId), count = FIRST_PAGE_SIZE, skipRecent = false)
+            val radio = newSession(song.id, song.title, song.artist) ?: return@withLock emptyList()
+            take(radio, listOf(song.id), FIRST_BATCH_SIZE)
         }
     }
 
     /**
-     * Start radio for a song from the device: it is matched to a YouTube Music song by [title]
-     * and [artist] first. The local song keeps playing; the radio follows it.
-     */
-    suspend fun startRadioForLocal(title: String?, artist: String?): List<YtSong> = guarded {
-        val videoId = matchLocal(title, artist) ?: return@guarded emptyList()
-        mutex.withLock {
-            val radio = newSession(videoId)
-            take(radio, exclude = setOf(videoId), count = FIRST_PAGE_SIZE, skipRecent = false)
-        }
-    }
-
-    /**
-     * Up to [count] songs to play after the current song, none of them in [exclude]. Continues the
-     * current radio when [seedVideoId] belongs to it, otherwise starts a radio for that song.
-     * [seedVideoId] is used for a YouTube song; for a local song [title] and [artist] are searched
-     * on YouTube Music. Returns an empty list when offline or nothing matches.
+     * Up to [count] songs to add to the end of [queue] (song ids), while [songId] is playing.
+     * Continues the current radio when this is its queue, otherwise starts one for the playing song.
+     * Returns an empty list when offline or nothing matches.
      */
     suspend fun related(
-        seedVideoId: String?,
+        songId: String,
         title: String?,
         artist: String?,
-        exclude: Set<String>,
+        queue: List<String>,
         count: Int = BATCH_SIZE,
     ): List<Song> = guarded {
-        val videoId = seedVideoId ?: matchLocal(title, artist) ?: return@guarded emptyList()
         mutex.withLock {
-            val current = session
-            if (current != null && videoId in current.members) {
-                // Same radio: keep extending it. When it has run out, carry on from the playing song.
-                take(current, exclude + videoId, count).ifEmpty { take(newSession(videoId), exclude + videoId, count) }
-            } else {
-                take(newSession(videoId), exclude + videoId, count)
-            }
-        }.map(YtSong::toSong)
+            val radio = session?.takeIf { isQueueOf(it.seedSongId, it.queued, songId, queue) }
+                ?: restoreFor(songId, queue)
+                ?: newSession(songId, title, artist)
+                ?: return@withLock emptyList()
+            take(radio, queue, count)
+        }
     }
 
-    private suspend fun newSession(videoId: String): RadioSession {
-        val radio = RadioSession(videoId)
-        radio.members += videoId
-        session = radio
+    /** Whether the queue was filled by this radio, rather than merely sharing the playing song. */
+    private fun isQueueOf(seedSongId: String, queued: Set<String>, songId: String, queue: List<String>): Boolean {
+        fun belongs(id: String) = id == seedSongId || id in queued
+        return belongs(songId) && queue.count(::belongs) >= minOf(3, queue.size)
+    }
+
+    private suspend fun restoreFor(songId: String, queue: List<String>): Session? {
+        if (session != null) return null
+        val saved = withContext(Dispatchers.IO) {
+            runCatching { json.decodeFromString<SavedRadio>(savedFile.readText()) }.getOrNull()
+        } ?: return null
+        if (!isQueueOf(saved.seedSongId, saved.queued.toSet(), songId, queue)) return null
+        return build(saved.seedSongId, saved.seedVideoId, saved.queued)
+    }
+
+    private suspend fun newSession(songId: String, title: String?, artist: String?): Session? {
+        val videoId = YouTubeSongUri.parseMediaId(songId) ?: matchLocal(title, artist) ?: return null
+        return build(songId, videoId, emptyList())
+    }
+
+    private suspend fun build(seedSongId: String, videoId: String, queued: List<String>): Session = coroutineScope {
         val page = innerTube.radioPage(videoId)
-        radio.continuation = page.continuation
-        addPage(radio, page.songs)
-        return radio
+        val seed = page.songs.firstOrNull { it.videoId == videoId } ?: songCatalog.get(videoId) ?: page.songs.first()
+        val seedArtistId = seed.artists.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+        val artistPage = async { seedArtistId?.let { id -> safeOrNull { innerTube.artist(id) } } }
+        val album = async {
+            seed.album?.id?.takeIf { it.isNotBlank() }?.let { id -> safeOrNull { innerTube.album(id).songs } }.orEmpty()
+        }
+        val played = async { safeOrNull { listeningHistory.played() }.orEmpty() }
+
+        val radioSongs = page.songs.filterNot { it.videoId == seed.videoId }.officialOnly()
+        val fansAlsoLike = artistPage.await()?.similarArtists.orEmpty()
+        // The start of YouTube's radio is close to the seed; further down it widens.
+        val closeSongs = radioSongs.take(if (fansAlsoLike.isEmpty()) CLOSE_RADIO_SONGS_ALONE else CLOSE_RADIO_SONGS)
+        val station = RadioStation(
+            seed = RadioCandidate.of(seed),
+            similarArtists = closeSongs.mapNotNullTo(HashSet()) { it.artists.firstOrNull()?.name } + fansAlsoLike.map { it.name },
+            played = played.await(),
+            album = album.await(),
+            artistTopSongs = artistPage.await()?.topSongs.orEmpty().officialOnly(),
+        )
+        station.offer(radioSongs)
+        Session(seedSongId, videoId, station, ArrayDeque(fansAlsoLike), page.continuation, LinkedHashSet(queued))
+            .also { session = it }
     }
 
-    /** Next [count] songs of [radio], loading more pages as needed (a few at most per call). */
-    private suspend fun take(
-        radio: RadioSession,
-        exclude: Set<String>,
-        count: Int,
-        skipRecent: Boolean = true,
-    ): List<YtSong> {
-        val picks = ArrayList<YtSong>(count)
-        val skip = if (skipRecent) exclude + recentlyQueued else exclude
-        var pagesLoaded = 0
-        while (picks.size < count) {
-            val next = radio.pending.removeFirstOrNull()
-            if (next != null) {
-                if (next.videoId !in skip && picks.none { it.videoId == next.videoId }) picks += next
-                continue
-            }
-            val token = radio.continuation ?: break
-            if (pagesLoaded >= MAX_PAGES_PER_CALL || radio.emptyPages >= MAX_EMPTY_PAGES) break
-            pagesLoaded++
-            val page = innerTube.radioPage(radio.seedVideoId, token)
-            radio.continuation = page.continuation?.takeIf { it != token }
-            if (addPage(radio, page.songs) == 0) radio.emptyPages++ else radio.emptyPages = 0
+    private suspend fun take(radio: Session, queue: List<String>, count: Int): List<Song> {
+        val skip = queue.toHashSet().apply { add(radio.seedSongId); addAll(radio.queued) }
+        loadMoreSimilar(radio, skip + recentlyQueued, wanted = count)
+        var picks = radio.station.next(count, skip, recentlyQueued)
+        if (picks.size < count / 2) {
+            // Nearly everything close to the seed has played: go round again rather than leave the circle.
+            radio.station.startOver()
+            val justPlayed = queue.takeLast(REPEAT_GAP) + picks.map { it.song.id } + radio.seedSongId
+            picks = picks + radio.station.next(count - picks.size, justPlayed.toHashSet())
         }
         if (picks.isEmpty()) return emptyList()
-        songCatalog.remember(picks)
-        picks.forEach { recentlyQueued += it.videoId }
+        songCatalog.remember(picks.mapNotNull { it.youTube })
+        val songs = picks.map { it.song }
+        songs.forEach { song ->
+            radio.queued += song.id
+            // Moved to the end when queued again.
+            recentlyQueued -= song.id
+            recentlyQueued += song.id
+        }
         while (recentlyQueued.size > RECENT_LIMIT) recentlyQueued.remove(recentlyQueued.first())
-        return picks
+        save(radio)
+        return songs
     }
 
-    /**
-     * Adds a page's new songs to [radio] in the radio's order and returns how many were new. Fan
-     * re-uploads are dropped when the page has official songs: YouTube Music sometimes mixes in a
-     * fan's copy of a song, often with a different edit or the wrong title.
-     */
-    private fun addPage(radio: RadioSession, songs: List<YtSong>): Int {
-        val fresh = songs.filter { it.videoId !in radio.members }
-        val official = fresh.filterNot { it.isUserUpload }
-        val keep = official.ifEmpty { fresh }
-        fresh.forEach { radio.members += it.videoId }
-        radio.pending.addAll(keep)
-        return keep.size
+    /** Tops up the radio's similar songs: more of the seed's similar artists, then YouTube's radio. */
+    private suspend fun loadMoreSimilar(radio: Session, skip: Set<String>, wanted: Int) {
+        repeat(MAX_LOADS) {
+            if (radio.station.similarLeft(skip) >= wanted) return
+            val artists = generateSequence { radio.moreArtists.removeFirstOrNull() }.take(ARTISTS_PER_LOAD).toList()
+            if (artists.isNotEmpty()) {
+                val topSongs = coroutineScope {
+                    artists.map { async { safeOrNull { innerTube.artist(it.browseId).topSongs }.orEmpty() } }.awaitAll()
+                }.map { it.officialOnly().take(SONGS_PER_ARTIST) }
+                radio.station.offer((0 until SONGS_PER_ARTIST).flatMap { i -> topSongs.mapNotNull { it.getOrNull(i) } })
+            } else {
+                val token = radio.continuation ?: return
+                val page = safeOrNull { innerTube.radioPage(radio.seedVideoId, token) } ?: return
+                radio.continuation = page.continuation?.takeIf { it != token }
+                radio.station.offer(page.songs.officialOnly())
+            }
+        }
     }
+
+    private suspend fun save(radio: Session) = withContext(Dispatchers.IO) {
+        val saved = SavedRadio(radio.seedSongId, radio.seedVideoId, radio.queued.toList().takeLast(RECENT_LIMIT))
+        runCatching { savedFile.writeText(json.encodeToString(saved)) }
+            .onFailure { Timber.w(it, "Autoplay: could not save the radio") }
+        Unit
+    }
+
+    /** Drops fan re-uploads (often another edit or a wrong title) unless there is nothing else. */
+    private fun List<YtSong>.officialOnly(): List<YtSong> = filterNot { it.isUserUpload }.ifEmpty { this }
 
     private suspend fun matchLocal(title: String?, artist: String?): String? {
         val cleanTitle = title?.trim().orEmpty()
         if (cleanTitle.isEmpty()) return null
         val cleanArtist = artist?.trim()?.takeUnless { it.equals("<unknown>", ignoreCase = true) }.orEmpty()
         val query = "$cleanTitle $cleanArtist".trim()
-        localMatches[query]?.let { return it }
-        if (localMatches.containsKey(query)) return null
-        val match = innerTube.search(query).songs.firstOrNull()?.videoId
+        if (localMatches.containsKey(query)) return localMatches[query]
+        val match = innerTube.searchSongs(query).firstOrNull()?.videoId
         localMatches[query] = match
         return match
     }
 
-    private suspend fun <T> guarded(block: suspend () -> List<T>): List<T> = try {
+    private suspend fun guarded(block: suspend () -> List<Song>): List<Song> = safeOrNull(block).orEmpty()
+
+    private suspend fun <T> safeOrNull(block: suspend () -> T): T? = try {
         block()
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         Timber.w(e, "Autoplay: could not load related songs")
-        emptyList()
+        null
     }
 
     companion object {
         const val BATCH_SIZE = 20
-        private const val FIRST_PAGE_SIZE = 50
-        private const val MAX_PAGES_PER_CALL = 3
-        private const val MAX_EMPTY_PAGES = 2
+        private const val FIRST_BATCH_SIZE = 30
+        private const val CLOSE_RADIO_SONGS = 15
+        private const val CLOSE_RADIO_SONGS_ALONE = 25
+        private const val ARTISTS_PER_LOAD = 4
+        private const val SONGS_PER_ARTIST = 5
+        private const val MAX_LOADS = 2
         private const val RECENT_LIMIT = 300
+        private const val REPEAT_GAP = 40
     }
 }

@@ -120,15 +120,6 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
         return YtPlaylistPage(YtPlaylist(browseId, title, subtitle, header?.thumbnail() ?: songs.firstOrNull()?.thumbnail), songs)
     }
 
-    /** Playlists from YouTube Music's own (signed-out) home feed: moods, charts and mixes. */
-    suspend fun homePlaylists(): List<YtPlaylist> {
-        val response = post("browse") { put("browseId", "FEmusic_home") }
-        return response.findAll("musicTwoRowItemRenderer")
-            .mapNotNull(::parseItem)
-            .filterIsInstance<YtPlaylist>()
-            .distinctBy { it.browseId }
-    }
-
     /** Songs from YouTube Music's own (signed-out) home feed: used when there is no listening history. */
     suspend fun homeSongs(): List<YtSong> {
         val response = post("browse") { put("browseId", "FEmusic_home") }
@@ -187,7 +178,10 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
             val fixedRuns = (item["fixedColumns"] as? JsonArray).orEmpty().flatMap {
                 (it as? JsonObject)?.obj("musicResponsiveListItemFixedColumnRenderer")?.get("text").runs()
             }
-            detailRuns = flexColumns.drop(1).flatten() + fixedRuns
+            // Columns hold different things (artist, play count, album), so they are kept apart the
+            // way YouTube separates parts within one; run together, a play count became an artist.
+            detailRuns = (flexColumns.drop(1) + listOf(fixedRuns)).filter { it.isNotEmpty() }
+                .reduceOrNull { all, column -> all + PART_SEPARATOR + column }.orEmpty()
         } else {
             titleRun = item["title"].runs().firstOrNull() ?: return null
             detailRuns = item["subtitle"].runs()
@@ -305,6 +299,7 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
         val DURATION_REGEX = Regex("^\\d{1,2}(:\\d{2}){1,2}$")
         val GOOGLE_SIZE_REGEX = Regex("=w\\d+-h\\d+.*$")
         val TYPE_LABELS = setOf("Song", "Video", "Album", "Single", "EP", "Artist", "Playlist")
+        val PART_SEPARATOR = buildJsonObject { put("text", " • ") }
         val ARTIST_JOINERS = setOf(",", "&", "and", "x", "feat.", "ft.", "with")
         /** "97K views", "1.2M plays", "3K likes": counts, never an artist. */
         val COUNT_REGEX = Regex("^[\\d.,]+[KMB]? (views|plays|likes|subscribers)$", RegexOption.IGNORE_CASE)

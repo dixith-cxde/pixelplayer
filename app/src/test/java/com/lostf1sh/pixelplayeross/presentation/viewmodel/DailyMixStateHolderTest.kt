@@ -4,6 +4,7 @@ import com.lostf1sh.pixelplayeross.data.DailyMixManager
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
 import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
+import com.lostf1sh.pixelplayeross.data.youtube.YouTubeListenStore
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -17,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
@@ -52,7 +54,10 @@ class DailyMixStateHolderTest {
             val ids = firstArg<List<String>>()
             flowOf(library.filter { it.id in ids })
         }
-        return DailyMixStateHolder(dailyMixManager, preferences, musicRepository, io.mockk.mockk(relaxed = true))
+        val listenStore = mockk<YouTubeListenStore>(relaxed = true) {
+            every { listens } returns MutableStateFlow(emptyList())
+        }
+        return DailyMixStateHolder(dailyMixManager, preferences, musicRepository, listenStore)
     }
 
     @Test

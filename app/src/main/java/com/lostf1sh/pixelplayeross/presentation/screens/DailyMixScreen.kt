@@ -1,5 +1,9 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
+import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
+import com.lostf1sh.pixelplayeross.presentation.components.PRESS_GROW_CARD
 import com.lostf1sh.pixelplayeross.ui.theme.withInterfaceFont
 
 import com.lostf1sh.pixelplayeross.presentation.components.rememberSwipeToQueue
@@ -252,70 +256,71 @@ fun DailyMixScreen(
                 }
 
                 item(key = "play_shuffle_buttons") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(76.dp)
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                if (dailyMixSongs.isNotEmpty()) {
-                                    playerViewModel.playSongs(dailyMixSongs, dailyMixSongs.first(), dailyMixTitle)
-                                    if (isShuffleEnabled) playerViewModel.toggleShuffle()
-                                }
-                            },
+                    val playPress = remember { MutableInteractionSource() }
+                    val shufflePress = remember { MutableInteractionSource() }
+                    PressBounceGroup {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(76.dp),
-                            enabled = dailyMixSongs.isNotEmpty(),
-                            shape = RoundedCornerShape(
-                                topStart = 60.dp,
-                                topEnd = 14.dp,
-                                bottomStart = 60.dp,
-                                bottomEnd = 14.dp
-                            )
+                                .fillMaxWidth()
+                                .height(76.dp)
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.cd_play), modifier = Modifier.size(
-                                ButtonDefaults.IconSize))
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(playItLabel)
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                if (dailyMixSongs.isNotEmpty()) {
-                                    playerViewModel.playSongsShuffled(
-                                        songsToPlay = dailyMixSongs,
-                                        queueName = dailyMixTitle,
-                                        startAtZero = true,
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(76.dp),
-                            enabled = dailyMixSongs.isNotEmpty(),
-                            shape = RoundedCornerShape(
-                                topStart = 14.dp,
-                                topEnd = 60.dp,
-                                bottomStart = 14.dp,
-                                bottomEnd = 60.dp
-                            )
-                        ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = shuffleLabel, modifier = Modifier.size(
-                                ButtonDefaults.IconSize))
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(shuffleLabel)
+                            Button(
+                                onClick = {
+                                    if (dailyMixSongs.isNotEmpty()) {
+                                        playerViewModel.playSongs(dailyMixSongs, dailyMixSongs.first(), dailyMixTitle)
+                                        if (isShuffleEnabled) playerViewModel.toggleShuffle()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(76.dp)
+                                    .pressBounce(playPress, PRESS_GROW_CARD),
+                                interactionSource = playPress,
+                                enabled = dailyMixSongs.isNotEmpty(),
+                                shape = RoundedCornerShape(
+                                    topStart = 60.dp,
+                                    topEnd = 14.dp,
+                                    bottomStart = 60.dp,
+                                    bottomEnd = 14.dp
+                                )
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.cd_play), modifier = Modifier.size(
+                                    ButtonDefaults.IconSize))
+                                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                                Text(playItLabel)
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    if (dailyMixSongs.isNotEmpty()) {
+                                        playerViewModel.playSongsShuffled(
+                                            songsToPlay = dailyMixSongs,
+                                            queueName = dailyMixTitle,
+                                            startAtZero = true,
+                                        )
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(76.dp)
+                                    .pressBounce(shufflePress, PRESS_GROW_CARD),
+                                interactionSource = shufflePress,
+                                enabled = dailyMixSongs.isNotEmpty(),
+                                shape = RoundedCornerShape(
+                                    topStart = 14.dp,
+                                    topEnd = 60.dp,
+                                    bottomStart = 14.dp,
+                                    bottomEnd = 60.dp
+                                )
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = shuffleLabel, modifier = Modifier.size(
+                                    ButtonDefaults.IconSize))
+                                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                                Text(shuffleLabel)
+                            }
                         }
                     }
-                }
-
-                item(key = "youtube_playlists") {
-                    com.lostf1sh.pixelplayeross.presentation.youtube.YtMixPlaylists(
-                        playerViewModel = playerViewModel,
-                        onOpenPlaylist = { navController.navigateSafely(Screen.YouTubePlaylist.createRoute(it)) },
-                    )
                 }
 
                 itemsIndexed(

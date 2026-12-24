@@ -1,5 +1,12 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
+import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
+import com.lostf1sh.pixelplayeross.presentation.youtube.YouTubeSearchSlot
+import com.lostf1sh.pixelplayeross.presentation.youtube.searchesYouTube
+import com.lostf1sh.pixelplayeross.presentation.youtube.youTubeArtistRows
+import com.lostf1sh.pixelplayeross.presentation.utils.getSegmentedItemShape
 import kotlinx.coroutines.flow.drop
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafelyReplacing
@@ -51,6 +58,8 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.SearchBarDefaults
@@ -175,6 +184,16 @@ private data class SearchUiSlice(
 private const val MAX_ALBUM_MULTI_SELECTION = 6
 
 @androidx.annotation.OptIn(UnstableApi::class)
+/** How long library results wait for YouTube's, so both appear at once. */
+private const val YOUTUBE_WAIT_MS = 4_000L
+
+/** Search results as they are on screen, which can be those of the query before the typed one. */
+private class ShownSearch(
+    val query: String,
+    val results: ImmutableList<SearchResultItem>,
+    val youTubeSlot: YouTubeSearchSlot?
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SearchScreen(
@@ -586,13 +605,15 @@ fun SearchScreen(
                                         .padding(vertical = 8.dp, horizontal = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    SearchFilterChip(SearchFilterType.ALL, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.SONGS, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.ALBUMS, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.ARTISTS, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.PLAYLISTS, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.LYRICS, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.YOUTUBE, currentFilter, playerViewModel)
+                                    PressBounceGroup {
+                                        SearchFilterChip(SearchFilterType.ALL, currentFilter, playerViewModel)
+                                        SearchFilterChip(SearchFilterType.SONGS, currentFilter, playerViewModel)
+                                        SearchFilterChip(SearchFilterType.ALBUMS, currentFilter, playerViewModel)
+                                        SearchFilterChip(SearchFilterType.ARTISTS, currentFilter, playerViewModel)
+                                        SearchFilterChip(SearchFilterType.PLAYLISTS, currentFilter, playerViewModel)
+                                        SearchFilterChip(SearchFilterType.LYRICS, currentFilter, playerViewModel)
+                                        SearchFilterChip(SearchFilterType.YOUTUBE, currentFilter, playerViewModel)
+                                    }
                                 }
                             }
                         ) {
@@ -638,80 +659,105 @@ fun SearchScreen(
                                     .padding(vertical = 8.dp, horizontal = 8.dp)
                             )
                         }
-                        if (currentFilter == SearchFilterType.YOUTUBE) {
-                            com.lostf1sh.pixelplayeross.presentation.youtube.YouTubeSearchResults(
-                                query = searchQuery,
-                                playerViewModel = playerViewModel,
-                                navController = navController
-                            )
-                        } else Box(modifier = Modifier.fillMaxSize()) {
-                            // "All" shows local results first, then YouTube results below them.
-                            val youTubeSlot = if (currentFilter == SearchFilterType.ALL) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            val youTubeSlot = if (currentFilter.searchesYouTube) {
                                 com.lostf1sh.pixelplayeross.presentation.youtube.rememberYouTubeSearch(
                                     query = searchQuery,
                                     playerViewModel = playerViewModel,
                                     navController = navController
                                 )
                             } else null
-                            Crossfade(
-                                targetState = searchResults.isEmpty() && youTubeSlot == null,
-                                animationSpec = tween(durationMillis = 190),
-                                label = "search_results_fade"
-                            ) { isEmpty ->
-                                if (isEmpty) {
-                                    EmptySearchResults(
-                                        searchQuery = searchQuery,
-                                        colorScheme = colorScheme
-                                    )
-                                } else {
-                                    SearchResultsList(
-                                        results = searchResults,
-                                        searchQuery = searchQuery,
-                                        selectedFilter = currentFilter,
-                                        playerViewModel = playerViewModel,
-                                        onItemSelected = {
-                                            if (searchQuery.isNotBlank()) {
-                                                playerViewModel.onSearchQuerySubmitted(searchQuery)
-                                            }
-                                        },
-                                        currentPlayingSongId = stablePlayerState.currentSong?.id,
-                                        isPlaying = stablePlayerState.isPlaying,
-                                        trailingItems = youTubeSlot?.let { slot ->
-                                            { youTubeSearchItems(slot, showSourceHeader = searchResults.isNotEmpty()) }
-                                        },
-                                        onSongMoreOptionsClick = handleSongMoreOptionsClick,
-                                        navController = navController,
-                                        isSongSelectionMode = isSongSelectionMode,
-                                        selectedSongIds = selectedSongIds,
-                                        getSongSelectionIndex = multiSelectionState::getSelectionIndex,
-                                        onSongLongPress = { song ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            multiSelectionState.toggleSelection(song)
-                                        },
-                                        currentSelectedSongIds = multiSelectionState.selectedSongIds::value,
-                                        onSongDragSelectionChange = multiSelectionState::applyDragSelection,
-                                        bottomBarHeight = bottomBarHeightDp,
-                                        isAlbumSelectionMode = isAlbumSelectionMode,
-                                        selectedAlbumIds = selectedAlbumIds,
-                                        getAlbumSelectionIndex = { albumId ->
-                                            val idx = selectedAlbums.indexOfFirst { it.id == albumId }
-                                            if (idx >= 0) idx + 1 else null
-                                        },
-                                        onAlbumLongPress = { album ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            toggleAlbumSelection(album)
-                                        },
-                                        onAlbumSelectionToggle = toggleAlbumSelection,
-                                        isPlaylistSelectionMode = isPlaylistSelectionMode,
-                                        selectedPlaylistIds = selectedPlaylistIds,
-                                        getPlaylistSelectionIndex = playlistSelectionState::getSelectionIndex,
-                                        onPlaylistLongPress = { playlist ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            playlistSelectionState.toggleSelection(playlist)
-                                        },
-                                        onPlaylistSelectionToggle = playlistSelectionState::toggleSelection
-                                    )
+                            // Library and YouTube results appear together, so nothing moves once it
+                            // is on screen. A slow connection only holds the library back so long.
+                            var waitedEnough by remember(searchQuery, currentFilter) { mutableStateOf(false) }
+                            LaunchedEffect(searchQuery, currentFilter) {
+                                delay(YOUTUBE_WAIT_MS)
+                                waitedEnough = true
+                            }
+                            val resultsReady = youTubeSlot == null || youTubeSlot.settled || waitedEnough
+                            // Until the next results are ready, the previous ones stay on screen.
+                            val lastShown = remember(currentFilter) { arrayOfNulls<ShownSearch>(1) }
+                            if (resultsReady) {
+                                lastShown[0] = ShownSearch(
+                                    query = searchQuery,
+                                    results = if (currentFilter == SearchFilterType.YOUTUBE) persistentListOf() else searchResults,
+                                    youTubeSlot = youTubeSlot
+                                )
+                            }
+                            val shown = lastShown[0]
+                            if (shown == null) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 48.dp)
+                                )
+                            } else {
+                                Crossfade(
+                                    targetState = shown.results.isEmpty() && shown.youTubeSlot == null,
+                                    animationSpec = tween(durationMillis = 190),
+                                    label = "search_results_fade"
+                                ) { isEmpty ->
+                                    if (isEmpty) {
+                                        EmptySearchResults(
+                                            searchQuery = shown.query,
+                                            colorScheme = colorScheme
+                                        )
+                                    } else {
+                                        SearchResultsList(
+                                            results = shown.results,
+                                            searchQuery = shown.query,
+                                            selectedFilter = currentFilter,
+                                            playerViewModel = playerViewModel,
+                                            onItemSelected = {
+                                                if (searchQuery.isNotBlank()) {
+                                                    playerViewModel.onSearchQuerySubmitted(searchQuery)
+                                                }
+                                            },
+                                            currentPlayingSongId = stablePlayerState.currentSong?.id,
+                                            isPlaying = stablePlayerState.isPlaying,
+                                            youTubeSlot = shown.youTubeSlot,
+                                            onSongMoreOptionsClick = handleSongMoreOptionsClick,
+                                            navController = navController,
+                                            isSongSelectionMode = isSongSelectionMode,
+                                            selectedSongIds = selectedSongIds,
+                                            getSongSelectionIndex = multiSelectionState::getSelectionIndex,
+                                            onSongLongPress = { song ->
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                multiSelectionState.toggleSelection(song)
+                                            },
+                                            currentSelectedSongIds = multiSelectionState.selectedSongIds::value,
+                                            onSongDragSelectionChange = multiSelectionState::applyDragSelection,
+                                            bottomBarHeight = bottomBarHeightDp,
+                                            isAlbumSelectionMode = isAlbumSelectionMode,
+                                            selectedAlbumIds = selectedAlbumIds,
+                                            getAlbumSelectionIndex = { albumId ->
+                                                val idx = selectedAlbums.indexOfFirst { it.id == albumId }
+                                                if (idx >= 0) idx + 1 else null
+                                            },
+                                            onAlbumLongPress = { album ->
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                toggleAlbumSelection(album)
+                                            },
+                                            onAlbumSelectionToggle = toggleAlbumSelection,
+                                            isPlaylistSelectionMode = isPlaylistSelectionMode,
+                                            selectedPlaylistIds = selectedPlaylistIds,
+                                            getPlaylistSelectionIndex = playlistSelectionState::getSelectionIndex,
+                                            onPlaylistLongPress = { playlist ->
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                playlistSelectionState.toggleSelection(playlist)
+                                            },
+                                            onPlaylistSelectionToggle = playlistSelectionState::toggleSelection
+                                        )
+                                    }
                                 }
+                            }
+                            if (!resultsReady && shown != null) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.TopCenter)
+                                        .zIndex(1f)
+                                )
                             }
 
                             SelectionCountPill(
@@ -1049,13 +1095,14 @@ fun SearchScreen(
 }
 
 @Composable
-fun SearchResultSectionHeader(title: String) {
+fun SearchResultSectionHeader(title: String, isFirst: Boolean = false) {
     Text(
         text = title,
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp, horizontal = 4.dp)
+            // Between sections the heading keeps more distance from the section above it.
+            .padding(start = 4.dp, end = 4.dp, top = if (isFirst) 8.dp else 16.dp, bottom = 8.dp)
     )
 }
 
@@ -1213,12 +1260,13 @@ fun SearchResultsList(
     getPlaylistSelectionIndex: (String) -> Int? = { null },
     onPlaylistLongPress: (Playlist) -> Unit = {},
     onPlaylistSelectionToggle: (Playlist) -> Unit = {},
-    trailingItems: (LazyListScope.() -> Unit)? = null
+    /** YouTube results: under "All" its artists join the local ones at the top, the rest goes last. */
+    youTubeSlot: YouTubeSearchSlot? = null
 ) {
     val localDensity = LocalDensity.current
     val playerStableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
 
-    if (results.isEmpty() && trailingItems == null) {
+    if (results.isEmpty() && youTubeSlot == null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1247,7 +1295,7 @@ fun SearchResultsList(
     // query that only matches song titles. The sections stay keyed too: the filter changes before
     // the query re-run with it delivers its results, and those can add sections above the old ones.
     val sectionTypes = remember(groupedResults) { groupedResults.keys }
-    val listState = rememberSaveable(selectedFilter, sectionTypes, saver = LazyListState.Saver) {
+    val listState = rememberSaveable(searchQuery, selectedFilter, sectionTypes, saver = LazyListState.Saver) {
         LazyListState()
     }
     val songResultsQueue = remember(groupedResults) {
@@ -1278,11 +1326,26 @@ fun SearchResultsList(
     }
 
     val sectionOrder = listOf(
+        SearchFilterType.ARTISTS,
         SearchFilterType.SONGS,
         SearchFilterType.ALBUMS,
-        SearchFilterType.ARTISTS,
         SearchFilterType.PLAYLISTS
     )
+    val hasLocalArtists = !groupedResults[SearchFilterType.ARTISTS].isNullOrEmpty()
+    val youTubeArtists = when (selectedFilter) {
+        SearchFilterType.ALL, SearchFilterType.YOUTUBE -> youTubeSlot?.artistsBeside(
+            groupedResults[SearchFilterType.ARTISTS].orEmpty()
+                .mapNotNull { (it as? SearchResultItem.ArtistItem)?.artist?.name }
+        ).orEmpty()
+        else -> emptyList()
+    }
+    val youTubeArtistItemCount =
+        if (youTubeArtists.isEmpty()) 0 else youTubeArtists.size + if (hasLocalArtists) 0 else 1
+    val firstSection = if (youTubeArtists.isNotEmpty()) {
+        SearchFilterType.ARTISTS
+    } else {
+        sectionOrder.firstOrNull { !groupedResults[it].isNullOrEmpty() }
+    }
 
     val imePadding = WindowInsets.ime.getBottom(localDensity).dp
     val systemBarPaddingBottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + 94.dp
@@ -1290,14 +1353,16 @@ fun SearchResultsList(
     val dragSelectState = rememberDragToSelectState<Song>()
     // Section headers, albums, artists and playlists share the list with the songs but are not
     // selectable, so each list index maps to its song, if any.
-    val dragSelectRows = remember(groupedResults) {
+    val dragSelectRows = remember(groupedResults, youTubeArtistItemCount) {
         buildList<Song?> {
+            add(null) // the top anchor
             sectionOrder.forEach { filterType ->
                 val itemsForSection = groupedResults[filterType].orEmpty()
                 if (itemsForSection.isNotEmpty()) {
                     add(null)
                     itemsForSection.forEach { add((it as? SearchResultItem.SongItem)?.song) }
                 }
+                if (filterType == SearchFilterType.ARTISTS) repeat(youTubeArtistItemCount) { add(null) }
             }
         }
     }
@@ -1335,12 +1400,18 @@ fun SearchResultsList(
             bottom = if (imePadding <= 8.dp) (MiniPlayerHeight + systemBarPaddingBottom) else imePadding
         )
     ) {
+        // The list keeps its first visible item in place. With this one always first, artists that
+        // arrive from YouTube after the local songs appear on screen instead of above it.
+        item(key = "search_top") { Spacer(Modifier.height(1.dp)) }
         sectionOrder.forEach { filterType ->
             val itemsForSection = groupedResults[filterType] ?: emptyList()
 
             if (itemsForSection.isNotEmpty()) {
                 item(key = "header_${filterType.name}") {
-                    SearchResultSectionHeader(title = stringResource(searchFilterLabelRes(filterType)))
+                    SearchResultSectionHeader(
+                        title = stringResource(searchFilterLabelRes(filterType)),
+                        isFirst = filterType == firstSection
+                    )
                 }
 
                 items(
@@ -1364,11 +1435,13 @@ fun SearchResultsList(
                     }
                 ) { index ->
                     val item = itemsForSection[index]
-                    Box(modifier = Modifier.padding(bottom = 12.dp)) {
+                    val isGroupedSong = item is SearchResultItem.SongItem && index < itemsForSection.lastIndex
+                    Box(modifier = Modifier.padding(bottom = if (isGroupedSong) 4.dp else 12.dp)) {
                         when (item) {
                             is SearchResultItem.SongItem -> {
                                 EnhancedSongListItem(
                                     song = item.song,
+                                    customShape = getSegmentedItemShape(index, itemsForSection.size),
                                     isPlaying = isPlaying,
                                     isCurrentSong = currentPlayingSongId == item.song.id,
                                     onMoreOptionsClick = onSongMoreOptionsClick,
@@ -1491,8 +1564,16 @@ fun SearchResultsList(
                     }
                 }
             }
+            if (filterType == SearchFilterType.ARTISTS && youTubeSlot != null) {
+                if (!hasLocalArtists && youTubeArtists.isNotEmpty()) {
+                    item(key = "yt_artists_header") {
+                        SearchResultSectionHeader(stringResource(R.string.library_tab_artists), isFirst = true)
+                    }
+                }
+                youTubeArtistRows(youTubeArtists, youTubeSlot)
+            }
         }
-        trailingItems?.invoke(this)
+        if (youTubeSlot != null) youTubeSearchItems(youTubeSlot, selectedFilter)
     }
 }
 
@@ -1579,6 +1660,7 @@ fun SearchResultAlbumItem(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 FilledIconButton(
                     onClick = onPlayClick,
                     modifier = Modifier.size(40.dp),
@@ -1606,7 +1688,8 @@ fun SearchResultAlbumItem(
 fun SearchResultArtistItem(
     artist: Artist,
     onOpenClick: () -> Unit,
-    onPlayClick: () -> Unit
+    onPlayClick: () -> Unit,
+    subtitle: String = formatSongCount(artist.songCount)
 ) {
     val itemShape = remember {
         AbsoluteSmoothCornerShape(
@@ -1665,11 +1748,12 @@ fun SearchResultArtistItem(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = formatSongCount(artist.songCount),
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Spacer(Modifier.width(8.dp))
             FilledIconButton(
                 onClick = onPlayClick,
                 modifier = Modifier.size(40.dp),
@@ -1849,11 +1933,13 @@ fun SearchFilterChip(
     modifier: Modifier = Modifier
 ) {
     val selected = filterType == currentFilter
+    val interaction = remember { MutableInteractionSource() }
 
     ToggleButton(
         checked = selected,
         onCheckedChange = { playerViewModel.updateSearchFilter(filterType) },
-        modifier = modifier,
+        modifier = modifier.pressBounce(interaction),
+        interactionSource = interaction,
         colors = ToggleButtonDefaults.colors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,

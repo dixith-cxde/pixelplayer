@@ -314,17 +314,12 @@ class PlayerViewModel @Inject constructor(
      * songs on the device too: they are matched to a YouTube Music song for the radio.
      */
     fun startYouTubeRadio(song: Song) {
-        val videoId = com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseMediaId(song.id)
         if (stablePlayerState.value.currentSong?.id != song.id) {
             playSongs(listOf(song), song, context.getString(R.string.youtube_radio_queue_name, song.title))
         }
         youTubeRadioJob?.cancel()
         youTubeRadioJob = viewModelScope.launch {
-            val radio = if (videoId != null) {
-                youTubeAutoplay.startRadio(videoId)
-            } else {
-                youTubeAutoplay.startRadioForLocal(song.title, song.artist)
-            }
+            val radio = youTubeAutoplay.startRadio(song)
             if (radio.isEmpty()) {
                 _toastEvents.emit(context.getString(R.string.youtube_radio_failed))
                 return@launch
@@ -338,7 +333,7 @@ class PlayerViewModel @Inject constructor(
             if (current + 1 < controller.mediaItemCount) {
                 controller.removeMediaItems(current + 1, controller.mediaItemCount)
             }
-            controller.addMediaItems(radio.map { buildPlaybackMediaItem(it.toSong()) })
+            controller.addMediaItems(radio.map { buildPlaybackMediaItem(it) })
         }
     }
 

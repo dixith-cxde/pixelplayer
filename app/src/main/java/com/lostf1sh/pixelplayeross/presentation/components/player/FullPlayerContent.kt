@@ -1,5 +1,7 @@
 package com.lostf1sh.pixelplayeross.presentation.components.player
 
+import com.lostf1sh.pixelplayeross.presentation.components.pressSpring
+import com.lostf1sh.pixelplayeross.presentation.components.rememberPressPulse
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.ui.graphics.Brush
@@ -1589,14 +1591,14 @@ private fun HeroPlaybackControls(
                 Triple(Icons.Rounded.SkipNext, R.string.next_track, onNext),
             ).forEach { (icon, label, action) ->
                 val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                val pressed = rememberHeroPress(interaction)
+                val pressed = rememberPressPulse(interaction)
                 val weight by animateFloatAsState(
                     targetValue = pillWidth.value * if (pressed) HERO_PRESS_GROW else 1f,
-                    animationSpec = heroSpring(), label = "skipWeight"
+                    animationSpec = pressSpring(), label = "skipWeight"
                 )
                 val corner by androidx.compose.animation.core.animateIntAsState(
                     targetValue = if (pressed) 30 else 50,
-                    animationSpec = heroSpring(), label = "skipCorner"
+                    animationSpec = pressSpring(), label = "skipCorner"
                 )
                 Box(
                     modifier = Modifier
@@ -1615,10 +1617,10 @@ private fun HeroPlaybackControls(
             }
             // Circle while playing, rounded square while paused; widens into a pill when pressed.
             val playInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            val playPressed = rememberHeroPress(playInteraction)
+            val playPressed = rememberPressPulse(playInteraction)
             val playWeight by animateFloatAsState(
                 targetValue = circle.value * if (playPressed) HERO_PRESS_GROW else 1f,
-                animationSpec = heroSpring(), label = "playWeight"
+                animationSpec = pressSpring(), label = "playWeight"
             )
             val playCorner by androidx.compose.animation.core.animateIntAsState(
                 targetValue = when {
@@ -1626,7 +1628,7 @@ private fun HeroPlaybackControls(
                     showPlaying -> 50
                     else -> 28
                 },
-                animationSpec = heroSpring(),
+                animationSpec = pressSpring(),
                 label = "playPauseCorner"
             )
             Box(
@@ -1649,25 +1651,6 @@ private fun HeroPlaybackControls(
 }
 
 private const val HERO_PRESS_GROW = 1.28f
-
-private fun <T> heroSpring() = androidx.compose.animation.core.spring<T>(dampingRatio = 0.5f, stiffness = 600f)
-
-/**
- * True while the button is held, and for a short moment after a quick tap, so even a fast tap
- * shows the full expand-and-bounce.
- */
-@Composable
-private fun rememberHeroPress(interaction: androidx.compose.foundation.interaction.MutableInteractionSource): Boolean {
-    val held by interaction.collectIsPressedAsState()
-    var pulse by remember { mutableStateOf(false) }
-    LaunchedEffect(held) {
-        if (held) pulse = true else if (pulse) {
-            kotlinx.coroutines.delay(140)
-            pulse = false
-        }
-    }
-    return held || pulse
-}
 
 @Composable
 private fun FullPlayerTwoPaneFoldableContent(

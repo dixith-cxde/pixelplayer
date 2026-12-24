@@ -1,5 +1,13 @@
 package com.lostf1sh.pixelplayeross.presentation.youtube
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
+import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
+import com.lostf1sh.pixelplayeross.presentation.components.PRESS_GROW_CARD
+import com.lostf1sh.pixelplayeross.data.youtube.YtAlbum
+import com.lostf1sh.pixelplayeross.data.youtube.YtArtist
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +55,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.lostf1sh.pixelplayeross.R
-import com.lostf1sh.pixelplayeross.data.youtube.YtSearchResult
+import com.lostf1sh.pixelplayeross.data.model.Album
+import com.lostf1sh.pixelplayeross.data.model.Artist
+import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
+import com.lostf1sh.pixelplayeross.data.youtube.YtSearchPage
+import com.lostf1sh.pixelplayeross.presentation.screens.SearchResultAlbumItem
+import com.lostf1sh.pixelplayeross.presentation.screens.SearchResultArtistItem
+import com.lostf1sh.pixelplayeross.presentation.screens.SearchResultSectionHeader
 import com.lostf1sh.pixelplayeross.data.youtube.YtSong
 import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
@@ -55,14 +69,36 @@ import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 
 private val ListBottomPadding = 160.dp
 
-/** Live YouTube search state for [query], shared by the YouTube filter and the "All" filter. */
+/** How many artists and albums "All" lists; their own filters list every one. */
+private const val ALL_ARTISTS = 3
+private const val ALL_ALBUMS = 5
+
+/** The search filters that include YouTube results. */
+val SearchFilterType.searchesYouTube: Boolean
+    get() = this != SearchFilterType.PLAYLISTS && this != SearchFilterType.LYRICS
+
+/** Live YouTube search state for [query], shared by every filter that searches YouTube. */
 @Immutable
 class YouTubeSearchSlot(
-    val query: String,
-    val state: YtUiState<YtSearchResult>,
+    /** YouTube has answered [query], or failed to. */
+    val settled: Boolean,
+    val state: YtUiState<YtSearchPage>,
+    val playerViewModel: PlayerViewModel,
     val actions: YtSongActions,
+    val onPlayArtist: (YtArtist) -> Unit,
+    val onPlayAlbum: (YtAlbum) -> Unit,
     val retry: () -> Unit,
-)
+) {
+    /** The artists "All" adds under the [local] ones: those not in the library already. */
+    fun artistsBeside(local: List<String>): List<YtArtist> {
+        val artists = state.data?.artists.orEmpty()
+        val names = local.mapTo(HashSet()) { it.trim().lowercase() }
+        val online = artists.filterNot { it.name.trim().lowercase() in names }
+        // The best match always shows, however many library artists also match.
+        val atLeast = if (online.isNotEmpty() && online.first() == artists.first()) 1 else 0
+        return online.take((ALL_ARTISTS - local.size).coerceAtLeast(atLeast))
+    }
+}
 
 @Composable
 fun rememberYouTubeSearch(
@@ -73,58 +109,121 @@ fun rememberYouTubeSearch(
 ): YouTubeSearchSlot {
     LaunchedEffect(query) { viewModel.onQueryChanged(query) }
     val state by viewModel.search.collectAsStateWithLifecycle()
-    val songs = state.data?.songs.orEmpty()
-    val actions = rememberYtSongActions(songs, "YouTube: $query", playerViewModel, viewModel, navController, playAsRadio = true)
+    val settledQuery by viewModel.settledQuery.collectAsStateWithLifecycle()
+    // A tapped result plays as a radio, so the actions don't need the lists themselves.
+    val actions = rememberYtSongActions(emptyList(), "YouTube: $query", playerViewModel, viewModel, navController, playAsRadio = true)
     YtSongOptionsHost(actions, playerViewModel, viewModel)
-    return YouTubeSearchSlot(query, state, actions, viewModel::retrySearch)
+    val loadFailed = stringResource(R.string.youtube_load_failed)
+    fun play(name: String): (List<YtSong>) -> Unit = { songs ->
+        if (songs.isEmpty()) playerViewModel.sendToast(loadFailed) else playerViewModel.playYouTube(songs, songs.first(), name)
+    }
+    return YouTubeSearchSlot(
+        settled = settledQuery == query.trim(),
+        state = state,
+        playerViewModel = playerViewModel,
+        actions = actions,
+        onPlayArtist = { viewModel.loadArtistSongs(it.browseId, play(it.name)) },
+        onPlayAlbum = { viewModel.loadAlbumSongs(it.browseId, play(it.title)) },
+        retry = viewModel::retrySearch,
+    )
 }
 
-/** YouTube result rows; [showSourceHeader] adds a "From YouTube" heading when shown under local results. */
-fun LazyListScope.youTubeSearchItems(slot: YouTubeSearchSlot, showSourceHeader: Boolean) {
-    if (slot.query.isBlank()) return
-    val result = slot.state.data
-    if (showSourceHeader) {
-        item(key = "yt_source_header") {
-            Text(
-                stringResource(R.string.youtube_from_youtube),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp),
+/** YouTube artists, as the same rows as the library's. */
+fun LazyListScope.youTubeArtistRows(artists: List<YtArtist>, slot: YouTubeSearchSlot) {
+    items(artists, key = { "yt_artist_${it.browseId}" }, contentType = { "search_artist" }) { artist ->
+        Box(Modifier.padding(bottom = 12.dp)) {
+            SearchResultArtistItem(
+                artist = remember(artist) { Artist(id = -1L, name = artist.name, songCount = 0, imageUrl = artist.thumbnail) },
+                subtitle = stringResource(R.string.youtube_source_name),
+                onOpenClick = { slot.actions.onArtist(artist.browseId) },
+                onPlayClick = { slot.onPlayArtist(artist) },
             )
         }
     }
-    when {
-        result == null -> item(key = "yt_status") { YtInlineStatus(slot.state.loading, slot.retry) }
-        result.isEmpty -> item(key = "yt_empty") {
+}
+
+private fun LazyListScope.youTubeAlbumRows(albums: List<YtAlbum>, slot: YouTubeSearchSlot) {
+    items(albums, key = { "yt_album_${it.browseId}" }, contentType = { "search_album" }) { album ->
+        Box(Modifier.padding(bottom = 12.dp)) {
+            SearchResultAlbumItem(
+                album = remember(album) {
+                    Album(
+                        id = -1L,
+                        title = album.title,
+                        artist = album.subtitle,
+                        year = 0,
+                        dateAdded = 0L,
+                        albumArtUriString = album.thumbnail,
+                        songCount = 0,
+                    )
+                },
+                onOpenClick = { slot.actions.onAlbum(album.browseId) },
+                onPlayClick = { slot.onPlayAlbum(album) },
+            )
+        }
+    }
+}
+
+private fun LazyListScope.youTubeSongRows(key: String, found: List<YtSong>, slot: YouTubeSearchSlot) {
+    val songs = found.distinctBy { it.videoId }
+    itemsIndexed(songs, key = { _, song -> "${key}_${song.videoId}" }, contentType = { _, _ -> "yt_song" }) { index, song ->
+        YtSongRow(
+            song, slot.actions, slot.playerViewModel, index, songs.size,
+            modifier = if (index == songs.lastIndex) Modifier.padding(bottom = 12.dp) else Modifier,
+        )
+    }
+}
+
+private fun LazyListScope.searchHeader(key: String, title: Int) {
+    item(key = key, contentType = "search_header") { SearchResultSectionHeader(stringResource(title)) }
+}
+
+/**
+ * What YouTube found for [filter], under the library's results. "All" and "YouTube" show their
+ * artists apart, at the top of the list, with [youTubeArtistRows].
+ */
+fun LazyListScope.youTubeSearchItems(slot: YouTubeSearchSlot, filter: SearchFilterType) {
+    val page = slot.state.data
+    // Under the YouTube filter everything is from YouTube, so the heading names the songs instead.
+    searchHeader("yt_header", if (filter == SearchFilterType.YOUTUBE) R.string.library_tab_songs else R.string.youtube_from_youtube)
+    if (page == null) {
+        item(key = "yt_status") { YtInlineStatus(slot.state.loading, slot.retry) }
+        return
+    }
+    val best = if (page.focusArtistFirst) page.focusSongs else page.songs + page.focusSongs
+    val others = if (page.focusArtistFirst) page.songs + page.moreSongs else page.moreSongs
+    val nothingFound = when (filter) {
+        SearchFilterType.ARTISTS -> page.artists.isEmpty()
+        SearchFilterType.ALBUMS -> page.albums.isEmpty()
+        SearchFilterType.SONGS -> best.isEmpty() && others.isEmpty()
+        else -> page.isEmpty
+    }
+    if (nothingFound) {
+        item(key = "yt_empty") {
             Text(
                 stringResource(R.string.youtube_no_results),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
             )
         }
+        return
+    }
+    when (filter) {
+        SearchFilterType.ARTISTS -> youTubeArtistRows(page.artists, slot)
+        SearchFilterType.ALBUMS -> youTubeAlbumRows(page.albums, slot)
+        SearchFilterType.SONGS -> youTubeSongRows("yt_songs", best + others, slot)
         else -> {
-            if (result.artists.isNotEmpty()) {
-                item(key = "yt_artists_header") { YtSectionHeader(stringResource(R.string.library_tab_artists)) }
-                item(key = "yt_artists") { YtArtistCarousel(result.artists) { slot.actions.onArtist(it.browseId) } }
+            // An artist page that failed to load leaves only the other songs.
+            youTubeSongRows("yt_songs", best.ifEmpty { others }, slot)
+            if (page.albums.isNotEmpty()) {
+                searchHeader("yt_albums_header", R.string.library_tab_albums)
+                youTubeAlbumRows(page.albums.take(ALL_ALBUMS), slot)
             }
-            if (result.songs.isNotEmpty()) {
-                item(key = "yt_songs_header") { YtSectionHeader(stringResource(R.string.library_tab_songs)) }
-                items(result.songs, key = { "yt_song_${it.videoId}" }) { YtSongRow(it, slot.actions) }
-            }
-            if (result.albums.isNotEmpty()) {
-                item(key = "yt_albums_header") { YtSectionHeader(stringResource(R.string.library_tab_albums)) }
-                item(key = "yt_albums") { YtAlbumCarousel(result.albums) { slot.actions.onAlbum(it.browseId) } }
+            if (best.isNotEmpty() && others.isNotEmpty()) {
+                searchHeader("yt_others_header", R.string.library_tab_songs)
+                youTubeSongRows("yt_others", others, slot)
             }
         }
-    }
-}
-
-/** YouTube results for the Search screen's "YouTube" filter. */
-@Composable
-fun YouTubeSearchResults(query: String, playerViewModel: PlayerViewModel, navController: NavController) {
-    val slot = rememberYouTubeSearch(query, playerViewModel, navController)
-    LazyColumn(contentPadding = PaddingValues(bottom = ListBottomPadding), modifier = Modifier.fillMaxSize()) {
-        youTubeSearchItems(slot, showSourceHeader = false)
     }
 }
 
@@ -163,7 +262,7 @@ fun YouTubeHomeSection(
                     Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.youtube_refresh))
                 }
             }
-            val quickPickActions = rememberYtSongActions(feed.quickPicks, "Quick picks", playerViewModel, viewModel, navController, playAsRadio = true)
+            val quickPickActions = rememberYtSongActions(feed.quickPicks, "Quick picks", playerViewModel, viewModel, navController, playAround = true)
             YtSongCarousel(feed.quickPicks, quickPickActions)
             YtSongOptionsHost(quickPickActions, playerViewModel, viewModel)
         }
@@ -200,7 +299,9 @@ fun YouTubeAlbumScreen(
         YtSongOptionsHost(actions, playerViewModel, youTubeViewModel)
         LazyColumn(contentPadding = PaddingValues(bottom = ListBottomPadding), modifier = Modifier.fillMaxSize()) {
             ytHeader(page.album.thumbnail, page.album.title, page.album.subtitle, circular = false, page.songs, page.album.title, actions, playerViewModel, youTubeViewModel)
-            items(page.songs, key = { it.videoId }) { YtSongRow(it, actions) }
+            itemsIndexed(page.songs, key = { _, song -> song.videoId }) { index, song ->
+                YtSongRow(song, actions, playerViewModel, index, page.songs.size, Modifier.padding(horizontal = 16.dp))
+            }
         }
     }
 }
@@ -223,7 +324,9 @@ fun YouTubePlaylistScreen(
         YtSongOptionsHost(actions, playerViewModel, youTubeViewModel)
         LazyColumn(contentPadding = PaddingValues(bottom = ListBottomPadding), modifier = Modifier.fillMaxSize()) {
             ytHeader(page.playlist.thumbnail, page.playlist.title, page.playlist.subtitle, circular = false, page.songs, page.playlist.title, actions, playerViewModel, youTubeViewModel)
-            items(page.songs, key = { it.videoId }) { YtSongRow(it, actions) }
+            itemsIndexed(page.songs, key = { _, song -> song.videoId }) { index, song ->
+                YtSongRow(song, actions, playerViewModel, index, page.songs.size, Modifier.padding(horizontal = 16.dp))
+            }
         }
     }
 }
@@ -262,7 +365,9 @@ fun YouTubeArtistScreen(
                         }
                     }
                 }
-                items(page.topSongs, key = { it.videoId }) { YtSongRow(it, actions) }
+                itemsIndexed(page.topSongs, key = { _, song -> song.videoId }) { index, song ->
+                    YtSongRow(song, actions, playerViewModel, index, page.topSongs.size, Modifier.padding(horizontal = 16.dp))
+                }
             }
             if (page.albums.isNotEmpty()) {
                 item { YtSectionHeader(stringResource(R.string.library_tab_albums)) }
@@ -300,40 +405,48 @@ private fun LazyListScope.ytHeader(
         }
         val first = songs.firstOrNull()
         // Play the list, shuffle it, or start a YouTube Music radio from its first song.
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-        ) {
-            val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-            Button(
-                onClick = { first?.let(actions.onPlay) },
-                enabled = first != null,
-                contentPadding = buttonPadding,
-                modifier = Modifier.weight(1f),
+        PressBounceGroup {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.youtube_play), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
-            }
-            FilledTonalButton(
-                onClick = {
-                    youTubeViewModel.rememberSongs(songs)
-                    playerViewModel.playSongsShuffled(songs.map { it.toSong() }, queueName, startAtZero = true)
-                },
-                enabled = first != null,
-                contentPadding = buttonPadding,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.youtube_shuffle), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
-            }
-            FilledTonalButton(
-                onClick = { first?.let(actions.onRadio) },
-                enabled = first != null,
-                contentPadding = buttonPadding,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.Radio, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.youtube_radio), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                val playPress = remember { MutableInteractionSource() }
+                val shufflePress = remember { MutableInteractionSource() }
+                val radioPress = remember { MutableInteractionSource() }
+                val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                Button(
+                    onClick = { first?.let(actions.onPlay) },
+                    enabled = first != null,
+                    contentPadding = buttonPadding,
+                    interactionSource = playPress,
+                    modifier = Modifier.weight(1f).pressBounce(playPress, PRESS_GROW_CARD),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.youtube_play), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                }
+                FilledTonalButton(
+                    onClick = {
+                        youTubeViewModel.rememberSongs(songs)
+                        playerViewModel.playSongsShuffled(songs.map { it.toSong() }, queueName, startAtZero = true)
+                    },
+                    enabled = first != null,
+                    contentPadding = buttonPadding,
+                    interactionSource = shufflePress,
+                    modifier = Modifier.weight(1f).pressBounce(shufflePress, PRESS_GROW_CARD),
+                ) {
+                    Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.youtube_shuffle), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                }
+                FilledTonalButton(
+                    onClick = { first?.let(actions.onRadio) },
+                    enabled = first != null,
+                    contentPadding = buttonPadding,
+                    interactionSource = radioPress,
+                    modifier = Modifier.weight(1f).pressBounce(radioPress, PRESS_GROW_CARD),
+                ) {
+                    Icon(Icons.Rounded.Radio, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.youtube_radio), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                }
             }
         }
     }

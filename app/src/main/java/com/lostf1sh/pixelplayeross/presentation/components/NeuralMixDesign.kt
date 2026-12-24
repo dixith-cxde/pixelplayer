@@ -502,8 +502,9 @@ internal fun NeuralMixChoice(label: String, selected: Boolean, enabled: Boolean,
     val motion = remember { MotionScheme.expressive() }
     val corner by animateDpAsState(if (selected) 16.dp else 28.dp,
         motion.fastSpatialSpec(), label = "mix_choice_shape")
+    val interaction = remember { MutableInteractionSource() }
     FilterChip(
-        selected, onClick, enabled = enabled, shape = RoundedCornerShape(corner),
+        selected, onClick, modifier = Modifier.pressBounce(interaction), interactionSource = interaction, enabled = enabled, shape = RoundedCornerShape(corner),
         label = { Text(label, fontFamily = RoundedSans) },
         colors = FilterChipDefaults.filterChipColors(
             containerColor = colors.surfaceContainerHigh,

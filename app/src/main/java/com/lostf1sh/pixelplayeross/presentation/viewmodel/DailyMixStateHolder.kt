@@ -43,8 +43,10 @@ class DailyMixStateHolder @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val musicRepository: MusicRepository,
     private val youTubeListenStore: com.lostf1sh.pixelplayeross.data.youtube.YouTubeListenStore,
-    /** Adds new songs from YouTube Music radios to the Daily Mix; null leaves it out (tests). */
+    /** Adds similar songs from YouTube Music radios to the Daily Mix; null leaves it out (tests). */
     private val mixDiscovery: com.lostf1sh.pixelplayeross.data.youtube.YouTubeMixDiscovery? = null,
+    /** Brings back streamed songs older than the listen store keeps; null leaves them out (tests). */
+    private val listeningHistory: com.lostf1sh.pixelplayeross.data.ListeningHistory? = null,
 ) {
     private var scope: CoroutineScope? = null
     private var updateJob: Job? = null
@@ -149,12 +151,13 @@ class DailyMixStateHolder @Inject constructor(
     ) {
         val replacementsBefore = synchronized(dailyMixLock) { dailyMixReplacements }
         val allSongs = musicRepository.getAllSongsOnce()
-        // Your Mix also draws from songs the user streamed from YouTube (their plays are scored
+        // Both mixes also draw from songs the user streamed from YouTube (their plays are scored
         // through the same engagement table, keyed by `youtube_<id>`).
         youTubeListenStore.awaitLoaded()
-        val streamedSongs = youTubeListenStore.listens.value
-            .distinctBy { it.song.videoId }
-            .map { it.song.toSong() }
+        val streamedSongs = (youTubeListenStore.listens.value.map { it.song } +
+            listeningHistory?.played().orEmpty().mapNotNull { it.youTube })
+            .distinctBy { it.videoId }
+            .map { it.toSong() }
         lastMixListenCount = youTubeListenStore.listens.value.size
         if (allSongs.isEmpty() && streamedSongs.isEmpty()) {
             _yourMixSongs.value = persistentListOf()
@@ -162,20 +165,17 @@ class DailyMixStateHolder @Inject constructor(
         }
         val favoriteIds = favoriteSongIdsFlow.first()
 
-        // Local and streamed songs are mixed separately, then interleaved, so a big local library
-        // can't crowd out what the user actually listens to online (and the other way round).
-        // The Daily Mix also brings new songs: a couple from the radio of each of its first
-        // YouTube songs, right after that song, so the mix flows instead of jumping around.
-        val streamedDaily = dailyMixManager.generateDailyMix(streamedSongs, favoriteIds)
+        // Songs the user knows, wherever they were played, plus a few similar ones from YouTube
+        // right after the song they sound like. Those push out the unplayed songs at the end.
+        val dailyMix = dailyMixManager.generateDailyMix(allSongs + streamedSongs, favoriteIds, DailyMixManager.DAILY_MIX_SIZE)
         val related = mixDiscovery?.relatedFor(
-            mix = streamedDaily,
-            exclude = streamedSongs.mapTo(HashSet()) { it.id },
+            mix = dailyMix,
+            exclude = (dailyMix + streamedSongs).mapTo(HashSet()) { it.id },
+            wanted = maxOf(DAILY_MIX_NEW_SONGS, DailyMixManager.DAILY_MIX_SIZE - dailyMix.size),
         ).orEmpty()
-        val mix = interleave(
-            dailyMixManager.generateDailyMix(allSongs, favoriteIds),
-            streamedDaily.flatMap { listOf(it) + related[it.id].orEmpty() },
-            limit = 30,
-        )
+        val mix = dailyMix.flatMap { listOf(it) + related[it.id].orEmpty() }
+            .distinctBy { it.id }
+            .take(DailyMixManager.DAILY_MIX_SIZE)
         if (!(keepReplacedDailyMix && isKeepingReplacedDailyMix())) {
             dailyMixSaveMutex.withLock {
                 val shown = synchronized(dailyMixLock) {
@@ -189,6 +189,8 @@ class DailyMixStateHolder @Inject constructor(
             }
         }
 
+        // Local and streamed songs are mixed separately, then interleaved, so a big local library
+        // can't crowd out what the user actually listens to online (and the other way round).
         val yourMix = interleave(
             dailyMixManager.generateYourMix(allSongs, favoriteIds),
             dailyMixManager.generateYourMix(streamedSongs, favoriteIds),
@@ -372,6 +374,9 @@ internal fun isDifferentDay(
 
 /** Songs in a row from one side (library or YouTube) when the mixes are interleaved. */
 private const val MIX_RUN = 3
+
+/** Songs in the Daily Mix the user has not heard, similar to ones already in it. */
+private const val DAILY_MIX_NEW_SONGS = 12
 
 /** New YouTube plays needed before the mixes are remade the same day. */
 private const val LISTENS_BEFORE_REMIX = 3

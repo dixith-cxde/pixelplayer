@@ -1,5 +1,10 @@
 package com.lostf1sh.pixelplayeross.presentation.screens.search.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
+import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
+import com.lostf1sh.pixelplayeross.presentation.components.PRESS_GROW_CARD
 import com.lostf1sh.pixelplayeross.ui.theme.withInterfaceFont
 
 import androidx.annotation.OptIn
@@ -121,75 +126,77 @@ fun GenreCategoriesGrid(
         else -> 1
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(genreColumns),
-        state = gridState,
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = horizontalPadding)
-            .clip(AbsoluteSmoothCornerShape(
-                cornerRadiusTR = 24.dp,
-                smoothnessAsPercentTR = 70,
-                cornerRadiusTL = 24.dp,
-                smoothnessAsPercentTL = 70,
-                cornerRadiusBR = 0.dp,
-                smoothnessAsPercentBR = 70,
-                cornerRadiusBL = 0.dp,
-                smoothnessAsPercentBL = 70
-            )),
-        contentPadding = contentPadding ?: PaddingValues(
-            top = 8.dp,
-            bottom = 28.dp + resolveNavBarOccupiedHeight(systemNavBarHeight, navBarCompactMode, isMediumWidth) + MiniPlayerHeight
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (showHeader) item(span = { GridItemSpan(maxLineSpan) }) {
-            androidx.compose.foundation.layout.Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 6.dp, top = 6.dp, bottom = 6.dp, end = 0.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = stringResource(R.string.browse_by_genre),
-                    style = MaterialTheme.typography.titleLarge
-                )
-                
-                val shape = androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (!isGridView) 12f else 50f,
-                    label = "shapeAnimation"
-                )
-                
-                androidx.compose.material3.FilledIconButton(
-                    onClick = { playerViewModel.toggleGenreViewMode() },
-                    colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ),
-                    shape = RoundedCornerShape(shape.value.dp)
+    PressBounceGroup {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(genreColumns),
+            state = gridState,
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = horizontalPadding)
+                .clip(AbsoluteSmoothCornerShape(
+                    cornerRadiusTR = 24.dp,
+                    smoothnessAsPercentTR = 70,
+                    cornerRadiusTL = 24.dp,
+                    smoothnessAsPercentTL = 70,
+                    cornerRadiusBR = 0.dp,
+                    smoothnessAsPercentBR = 70,
+                    cornerRadiusBL = 0.dp,
+                    smoothnessAsPercentBL = 70
+                )),
+            contentPadding = contentPadding ?: PaddingValues(
+                top = 8.dp,
+                bottom = 28.dp + resolveNavBarOccupiedHeight(systemNavBarHeight, navBarCompactMode, isMediumWidth) + MiniPlayerHeight
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (showHeader) item(span = { GridItemSpan(maxLineSpan) }) {
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 6.dp, top = 6.dp, bottom = 6.dp, end = 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                androidx.compose.material3.Icon(
-                        imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                        contentDescription = stringResource(R.string.cd_toggle_grid_list)
+                    Text(
+                        text = stringResource(R.string.browse_by_genre),
+                        style = MaterialTheme.typography.titleLarge
                     )
+
+                    val shape = androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (!isGridView) 12f else 50f,
+                        label = "shapeAnimation"
+                    )
+
+                    androidx.compose.material3.FilledIconButton(
+                        onClick = { playerViewModel.toggleGenreViewMode() },
+                        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        shape = RoundedCornerShape(shape.value.dp)
+                    ) {
+                    androidx.compose.material3.Icon(
+                            imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                            contentDescription = stringResource(R.string.cd_toggle_grid_list)
+                        )
+                    }
                 }
             }
-        }
-        items(genres, key = { it.id }) { genre ->
-            GenreCard(
-                genre = genre,
-                customIcons = customGenreIcons,
-                onClick = { onGenreClick(genre) },
-                isGridView = isGridView,
-                isSelectionMode = isSelectionMode,
-                isSelected = genre.id in selectedGenreIds,
-                selectionIndex = getSelectionIndex(genre.id),
-                onLongPress = { onGenreLongPress(genre) },
-                onSelectionToggle = { onGenreSelectionToggle(genre) },
-                showSongCount = showSongCount
-            )
+            items(genres, key = { it.id }) { genre ->
+                GenreCard(
+                    genre = genre,
+                    customIcons = customGenreIcons,
+                    onClick = { onGenreClick(genre) },
+                    isGridView = isGridView,
+                    isSelectionMode = isSelectionMode,
+                    isSelected = genre.id in selectedGenreIds,
+                    selectionIndex = getSelectionIndex(genre.id),
+                    onLongPress = { onGenreLongPress(genre) },
+                    onSelectionToggle = { onGenreSelectionToggle(genre) },
+                    showSongCount = showSongCount
+                )
+            }
         }
     }
 }
@@ -236,8 +243,10 @@ private fun GenreCard(
         Modifier.fillMaxWidth().height(100.dp)
     }
 
+    val interaction = remember { MutableInteractionSource() }
     Card(
         modifier = cardModifier
+            .pressBounce(interaction, PRESS_GROW_CARD)
             .scale(selectionScale)
             .then(
                 if (isSelected) {
@@ -252,6 +261,8 @@ private fun GenreCard(
             )
             .clip(shape)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
                 onClick = if (isSelectionMode) onSelectionToggle else onClick,
                 onLongClick = onLongPress
             ),

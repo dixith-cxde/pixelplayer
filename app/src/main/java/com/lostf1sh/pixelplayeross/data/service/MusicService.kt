@@ -2562,7 +2562,7 @@ class MusicService : MediaSessionService() {
 
     /**
      * Radio-style autoplay: when 3 or fewer songs are left after the current one, adds about 20
-     * songs similar to the one playing (YouTube Music radio). Waits a moment first, so a queue
+     * songs from the current radio (see YouTubeAutoplay). Waits a moment first, so a queue
      * that is still being built (play, then the rest of the list) or edited isn't topped up early.
      */
     private fun scheduleAutoplayCheck(delayMs: Long = AUTOPLAY_SETTLE_MS) {
@@ -2589,16 +2589,14 @@ class MusicService : MediaSessionService() {
         if (player.repeatMode == Player.REPEAT_MODE_ALL) return
         if (count - 1 - current > AUTOPLAY_LOW_WATER) return
         val item = player.currentMediaItem ?: return
-        val seedVideoId = com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseMediaId(item.mediaId)
-            ?: com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseId(item.localConfiguration?.uri?.toString())
-        val title = item.mediaMetadata.title?.toString()
-        val artist = item.mediaMetadata.artist?.toString()
-        val seedKey = seedVideoId ?: "$title|$artist"
+        val seedKey = item.mediaId
         if (seedKey == autoplayEmptySeed) return
-        val queued = (0 until count).mapNotNullTo(HashSet()) { index ->
-            com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongUri.parseMediaId(player.getMediaItemAt(index).mediaId)
-        }
-        val songs = youTubeAutoplay.related(seedVideoId, title, artist, queued)
+        val songs = youTubeAutoplay.related(
+            songId = item.mediaId,
+            title = item.mediaMetadata.title?.toString(),
+            artist = item.mediaMetadata.artist?.toString(),
+            queue = (0 until count).map { player.getMediaItemAt(it).mediaId },
+        )
         if (songs.isEmpty()) {
             autoplayEmptySeed = seedKey
             return

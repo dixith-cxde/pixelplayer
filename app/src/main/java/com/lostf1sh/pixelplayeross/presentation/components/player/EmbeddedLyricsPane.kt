@@ -1,5 +1,8 @@
 package com.lostf1sh.pixelplayeross.presentation.components.player
 
+import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
+import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
+import com.lostf1sh.pixelplayeross.presentation.components.PRESS_GROW_CARD
 import android.content.ClipData
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -400,56 +403,64 @@ fun EmbeddedLyricsPane(
 
                     // Center: Mode switcher (Synced vs Static) - Material 3 Expressive connected toggle buttons
                     if (hasSyncedLyrics && hasPlainLyrics) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ToggleButton(
-                                checked = showSyncedLyrics,
-                                onCheckedChange = { showSyncedLyrics = true },
-                                modifier = Modifier
-                                    .height(38.dp)
-                                    .semantics { role = Role.RadioButton },
-                                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                                colors = ToggleButtonDefaults.colors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ),
-                                elevation = null,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+                        PressBounceGroup {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = stringResource(R.string.presentation_batch_g_lyrics_mode_synced),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (showSyncedLyrics) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                            }
+                                val syncedInteraction = remember { MutableInteractionSource() }
+                                ToggleButton(
+                                    checked = showSyncedLyrics,
+                                    interactionSource = syncedInteraction,
+                                    onCheckedChange = { showSyncedLyrics = true },
+                                    modifier = Modifier
+                                        .height(38.dp)
+                                        .pressBounce(syncedInteraction, PRESS_GROW_CARD)
+                                        .semantics { role = Role.RadioButton },
+                                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                                    colors = ToggleButtonDefaults.colors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ),
+                                    elevation = null,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.presentation_batch_g_lyrics_mode_synced),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (showSyncedLyrics) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
 
-                            ToggleButton(
-                                checked = !showSyncedLyrics,
-                                onCheckedChange = { showSyncedLyrics = false },
-                                modifier = Modifier
-                                    .height(38.dp)
-                                    .semantics { role = Role.RadioButton },
-                                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                                colors = ToggleButtonDefaults.colors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ),
-                                elevation = null,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.presentation_batch_g_lyrics_mode_static),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (!showSyncedLyrics) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
+                                val staticInteraction = remember { MutableInteractionSource() }
+                                ToggleButton(
+                                    checked = !showSyncedLyrics,
+                                    interactionSource = staticInteraction,
+                                    onCheckedChange = { showSyncedLyrics = false },
+                                    modifier = Modifier
+                                        .height(38.dp)
+                                        .pressBounce(staticInteraction, PRESS_GROW_CARD)
+                                        .semantics { role = Role.RadioButton },
+                                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                                    colors = ToggleButtonDefaults.colors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ),
+                                    elevation = null,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.presentation_batch_g_lyrics_mode_static),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (!showSyncedLyrics) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     } else {

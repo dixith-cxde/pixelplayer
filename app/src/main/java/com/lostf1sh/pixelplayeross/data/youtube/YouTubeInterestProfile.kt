@@ -114,25 +114,21 @@ class YouTubeInterestProfile @Inject constructor(
         return min(searchScore, 3.0) + min(artistScore, 3.0) + min(songScore, 2.0)
     }
 
-    /** Re-ranks search results: interest score minus a small penalty for YouTube's own position. */
-    fun rank(result: YtSearchResult): YtSearchResult {
+    /** How much the user listens to or searches for each result, to order equally good matches. */
+    fun searchInterest(): SearchInterest {
         val s = snapshot()
-        return YtSearchResult(
-            songs = result.songs.rankedBy { song ->
+        return object : SearchInterest {
+            override fun song(song: YtSong) =
                 s.affinity("${song.title} ${song.artistText}", song.artists.map { it.name }, song.videoId)
-            },
-            albums = result.albums.rankedBy { s.affinity("${it.title} ${it.subtitle}", emptyList()) },
-            artists = result.artists.rankedBy { s.affinity(it.name, listOf(it.name)) },
-        )
+            override fun album(album: YtAlbum) = s.affinity("${album.title} ${album.subtitle}", emptyList())
+            override fun artist(artist: YtArtist) = s.affinity(artist.name, listOf(artist.name))
+        }
     }
 
     /** Interest score for one song, used to boost recommendation candidates. */
     fun songAffinity(song: YtSong): Double = snapshot().affinity(
         "${song.title} ${song.artistText}", song.artists.map { it.name }, song.videoId
     )
-
-    private fun <T> List<T>.rankedBy(score: (T) -> Double): List<T> =
-        withIndex().sortedByDescending { (index, item) -> score(item) - index * POSITION_PENALTY }.map { it.value }
 
     private fun decay(ageMs: Long, halfLifeDays: Double): Double =
         exp(-ageMs / DAY_MS * (Math.log(2.0) / halfLifeDays))
@@ -147,8 +143,6 @@ class YouTubeInterestProfile @Inject constructor(
         const val DAY_MS = 24.0 * 60 * 60 * 1000
         const val LISTEN_HALF_LIFE_DAYS = 14.0
         const val SEARCH_HALF_LIFE_DAYS = 30.0
-        /** Roughly: one unit of interest lifts an item about 12 places. */
-        const val POSITION_PENALTY = 0.08
         val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
         val SPACES = Regex("\\s+")
     }

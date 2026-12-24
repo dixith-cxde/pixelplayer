@@ -2,6 +2,9 @@
 
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
+import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
+import com.lostf1sh.pixelplayeross.presentation.components.PRESS_GROW_CARD
 import com.lostf1sh.pixelplayeross.ui.theme.rememberDisplayFont
 import com.lostf1sh.pixelplayeross.ui.theme.withInterfaceFont
 
@@ -1230,27 +1233,32 @@ private fun ListeningTimelineSection(
             )
         }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp)
-        ) {
-            TimelineMetric.entries.forEach { metric ->
-                val isSelected = metric == selectedMetric
-                ToggleButton(
-                    checked = isSelected,
-                    onCheckedChange = { onMetricSelected(metric) },
-                    colors = ToggleButtonDefaults.colors(
-                        checkedContainerColor = MaterialTheme.colorScheme.primary,
-                        checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    )
-                ) {
-                    Text(
-                        text = stringResource(metric.displayNameRes),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                    )
+        PressBounceGroup {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                TimelineMetric.entries.forEach { metric ->
+                    val isSelected = metric == selectedMetric
+                    val interaction = remember { MutableInteractionSource() }
+                    ToggleButton(
+                        interactionSource = interaction,
+                        modifier = Modifier.pressBounce(interaction),
+                        checked = isSelected,
+                        onCheckedChange = { onMetricSelected(metric) },
+                        colors = ToggleButtonDefaults.colors(
+                            checkedContainerColor = MaterialTheme.colorScheme.primary,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(metric.displayNameRes),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
                 }
             }
         }
@@ -1985,40 +1993,45 @@ private fun RotationTabSelector(
                 .horizontalScroll(scrollState)
                 .widthIn(min = viewportWidth),
             content = {
-                tabs.forEachIndexed { index, label ->
-                    val selected = selectedTabIndex == index
-                    ToggleButton(
-                        checked = selected,
-                        onCheckedChange = { onTabSelected(index) },
-                        modifier = Modifier
-                            .bringIntoViewRequester(requesters[index])
-                            .height(52.dp)
-                            .semantics { role = Role.Tab },
-                        shapes = when (index) {
-                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            tabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        },
-                        colors = ToggleButtonDefaults.colors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            checkedContainerColor = MaterialTheme.colorScheme.primary,
-                            checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        elevation = null,
-                        contentPadding = PaddingValues(horizontal = 10.dp)
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontFamily = rememberStatsFlexFont(
-                                weight = if (selected) 720 else 560,
-                                width = if (selected) 122f else 104f,
-                                rond = if (selected) 92f else 100f
+                PressBounceGroup {
+                    tabs.forEachIndexed { index, label ->
+                        val selected = selectedTabIndex == index
+                        val interaction = remember { MutableInteractionSource() }
+                        ToggleButton(
+                            checked = selected,
+                            onCheckedChange = { onTabSelected(index) },
+                            interactionSource = interaction,
+                            modifier = Modifier
+                                .bringIntoViewRequester(requesters[index])
+                                .height(52.dp)
+                                .pressBounce(interaction, PRESS_GROW_CARD)
+                                .semantics { role = Role.Tab },
+                            shapes = when (index) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                tabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                            },
+                            colors = ToggleButtonDefaults.colors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                checkedContentColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                            elevation = null,
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontFamily = rememberStatsFlexFont(
+                                    weight = if (selected) 720 else 560,
+                                    width = if (selected) 122f else 104f,
+                                    rond = if (selected) 92f else 100f
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }

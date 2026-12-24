@@ -1,5 +1,10 @@
 package com.lostf1sh.pixelplayeross.presentation.youtube
 
+import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
+import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.lostf1sh.pixelplayeross.presentation.screens.LibraryPlaybackAwareSongItem
+import com.lostf1sh.pixelplayeross.presentation.utils.getSegmentedItemShape
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
@@ -96,7 +101,12 @@ fun rememberYtSongActions(
      * recommendations. Off for albums and artist pages, which play their own list.
      */
     playAsRadio: Boolean = false,
-): YtSongActions = remember(songs, queueName, playAsRadio) {
+    /**
+     * Tapping a song plays the whole list from there and then round from its start, so every
+     * song of a short list plays before autoplay takes over.
+     */
+    playAround: Boolean = false,
+): YtSongActions = remember(songs, queueName, playAsRadio, playAround) {
     YtSongActions(
         onPlay = {
             if (playAsRadio) {
@@ -104,7 +114,9 @@ fun rememberYtSongActions(
                 playerViewModel.startYouTubeRadio(it.toSong())
             } else {
                 youTubeViewModel.rememberSongs(songs)
-                playerViewModel.playYouTube(songs, it, queueName)
+                val start = songs.indexOfFirst { song -> song.videoId == it.videoId }.coerceAtLeast(0)
+                val queue = if (playAround) songs.drop(start) + songs.take(start) else songs
+                playerViewModel.playYouTube(queue, it, queueName)
             }
         },
         onRadio = { seed ->
@@ -179,74 +191,62 @@ fun YtSectionHeader(title: String, modifier: Modifier = Modifier) {
     )
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** A YouTube song as the library shows its songs: one card of a group of [count]. */
 @Composable
-fun YtSongRow(song: YtSong, actions: YtSongActions, isCurrent: Boolean = false) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .combinedClickable(onClick = { actions.onPlay(song) }, onLongClick = { actions.onMore(song) })
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        AsyncImage(
-            model = song.thumbnail,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)),
-        )
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(
-                song.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                listOfNotNull(song.artistText.ifBlank { null }, song.album?.name).joinToString(" • "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconButton(onClick = { actions.onMore(song) }) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.youtube_more_options))
-        }
-    }
+fun YtSongRow(
+    song: YtSong,
+    actions: YtSongActions,
+    playerViewModel: PlayerViewModel,
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+) {
+    LibraryPlaybackAwareSongItem(
+        song = remember(song) { song.toSong() },
+        playerViewModel = playerViewModel,
+        modifier = modifier.padding(bottom = if (index == count - 1) 0.dp else 4.dp),
+        customShape = getSegmentedItemShape(index, count),
+        onLongPress = { actions.onMore(song) },
+        onMoreOptionsClick = { actions.onMore(song) },
+        onClick = { actions.onPlay(song) },
+    )
 }
 
 @Composable
 fun YtSongCarousel(songs: List<YtSong>, actions: YtSongActions) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(songs, key = { it.videoId }) { song ->
-            YtCard(
-                title = song.title,
-                subtitle = song.artistText,
-                thumbnail = song.thumbnail,
-                onClick = { actions.onPlay(song) },
-                onLongClick = { actions.onMore(song) },
-            )
+    PressBounceGroup {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(songs, key = { it.videoId }) { song ->
+                YtCard(
+                    title = song.title,
+                    subtitle = song.artistText,
+                    thumbnail = song.thumbnail,
+                    onClick = { actions.onPlay(song) },
+                    onLongClick = { actions.onMore(song) },
+                )
+            }
         }
     }
 }
 
 @Composable
 fun YtAlbumCarousel(albums: List<YtAlbum>, onClick: (YtAlbum) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(albums, key = { it.browseId }) { album ->
-            YtCard(album.title, album.subtitle, album.thumbnail, onClick = { onClick(album) })
+    PressBounceGroup {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(albums, key = { it.browseId }) { album ->
+                YtCard(album.title, album.subtitle, album.thumbnail, onClick = { onClick(album) })
+            }
         }
     }
 }
 
 @Composable
 fun YtArtistCarousel(artists: List<YtArtist>, onClick: (YtArtist) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(artists, key = { it.browseId }) { artist ->
-            YtCard(artist.name, null, artist.thumbnail, circular = true, onClick = { onClick(artist) })
+    PressBounceGroup {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(artists, key = { it.browseId }) { artist ->
+                YtCard(artist.name, null, artist.thumbnail, circular = true, onClick = { onClick(artist) })
+            }
         }
     }
 }
@@ -289,79 +289,30 @@ fun YtRecentSearches(
         if (q.isEmpty()) all.take(10) else all.filter { it != q && it.contains(q) }.take(6)
     }
     if (shown.isEmpty()) return
-    LazyRow(
-        modifier = modifier,
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = horizontalPadding, vertical = 6.dp),
-    ) {
-        items(shown.size, key = { shown[it] }) { i ->
-            val entry = shown[i]
-            androidx.compose.material3.InputChip(
-                selected = false,
-                onClick = { onPick(entry) },
-                label = { Text(entry, maxLines = 1) },
-                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.History, contentDescription = null, modifier = androidx.compose.ui.Modifier.size(18.dp)) },
-                trailingIcon = {
-                    Icon(
-                        androidx.compose.material.icons.Icons.Rounded.Close,
-                        contentDescription = "Remove from history",
-                        modifier = androidx.compose.ui.Modifier.size(18.dp).clickable { viewModel.removeSearch(entry) },
-                    )
-                },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-            )
-        }
-    }
-}
-
-
-/**
- * YouTube playlists for the Daily Mix screen, made from the personalised home feed (quick picks
- * and each shelf). Tapping one plays the whole list.
- */
-@Composable
-fun YtMixPlaylists(
-    playerViewModel: PlayerViewModel,
-    /** Opens a YouTube Music playlist page; with it, real playlists get their own row. */
-    onOpenPlaylist: ((String) -> Unit)? = null,
-    viewModel: YouTubeViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel(),
-) {
-    val home by viewModel.home.collectAsState()
-    val realPlaylists by viewModel.playlists.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (home.data == null) viewModel.loadHome()
-        if (onOpenPlaylist != null) viewModel.loadPlaylists()
-    }
-    if (onOpenPlaylist != null && realPlaylists.isNotEmpty()) {
-        Column {
-            YtSectionHeader("On YouTube Music")
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(realPlaylists, key = { it.browseId }) { playlist ->
-                    YtCard(playlist.title, playlist.subtitle, playlist.thumbnail, onClick = { onOpenPlaylist(playlist.browseId) })
-                }
-            }
-        }
-    }
-    val feed = home.data ?: return
-    val playlists = androidx.compose.runtime.remember(feed) {
-        buildList {
-            if (feed.quickPicks.isNotEmpty()) add("Quick picks" to feed.quickPicks)
-            feed.shelves.filter { it.songs.size >= 3 }.forEach { add(it.title to it.songs) }
-        }
-    }
-    if (playlists.isEmpty()) return
-    Column {
-        YtSectionHeader("Playlists from YouTube")
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(playlists, key = { it.first }) { (title, songs) ->
-                YtCard(
-                    title = title,
-                    subtitle = "${songs.size} songs",
-                    thumbnail = songs.first().thumbnail,
-                    onClick = {
-                        viewModel.rememberSongs(songs)
-                        playerViewModel.playYouTube(songs, songs.first(), title)
+    PressBounceGroup {
+        LazyRow(
+            modifier = modifier,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = horizontalPadding, vertical = 6.dp),
+        ) {
+            items(shown.size, key = { shown[it] }) { i ->
+                val entry = shown[i]
+                val interaction = remember { MutableInteractionSource() }
+                androidx.compose.material3.InputChip(
+                    selected = false,
+                    onClick = { onPick(entry) },
+                    interactionSource = interaction,
+                    modifier = Modifier.pressBounce(interaction),
+                    label = { Text(entry, maxLines = 1) },
+                    leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.History, contentDescription = null, modifier = androidx.compose.ui.Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Rounded.Close,
+                            contentDescription = "Remove from history",
+                            modifier = androidx.compose.ui.Modifier.size(18.dp).clickable { viewModel.removeSearch(entry) },
+                        )
                     },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
                 )
             }
         }

@@ -1,5 +1,11 @@
 package com.lostf1sh.pixelplayeross.presentation.components.subcomps
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
+import com.lostf1sh.pixelplayeross.presentation.components.PRESS_GROW_ROW
+import com.lostf1sh.pixelplayeross.presentation.components.pressSpring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -39,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -176,6 +181,16 @@ fun EnhancedSongListItem(
         if (state.isSelected) 1f else 0f
     }
 
+    // A tap makes the row swell and spring back. Not a press: that would also react to scrolling.
+    val tapScale = remember { Animatable(1f) }
+    val tapScope = rememberCoroutineScope()
+    fun bounce() {
+        tapScope.launch {
+            tapScale.animateTo(PRESS_GROW_ROW, tween(durationMillis = 90))
+            tapScale.animateTo(1f, pressSpring())
+        }
+    }
+
     val animatedCornerRadius = lerpDp(24.dp, 50.dp, highlightProgress)
     val animatedAlbumCornerRadius = lerpDp(10.dp, 50.dp, highlightProgress)
     val selectionScale = lerpFloat(1f, 0.98f, selectionScaleProgress)
@@ -287,7 +302,11 @@ fun EnhancedSongListItem(
         Surface(
             modifier = rowModifier
                 .fillMaxWidth()
-                .scale(selectionScale)
+                .graphicsLayer {
+                    val scale = selectionScale * tapScale.value
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .clip(surfaceShape)
                 .then(
                     if (showSelectionDecoration) {
@@ -316,6 +335,7 @@ fun EnhancedSongListItem(
                 .pointerInput(isSelectionMode) {
                     detectTapGestures(
                         onTap = {
+                            bounce()
                             if (isSelectionMode) {
                                 onLongPress()
                             } else {

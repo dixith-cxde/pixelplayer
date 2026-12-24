@@ -354,10 +354,15 @@ class DailyMixManager @Inject constructor(
             .sortedWith(compareByDescending<RankedSong> { it.finalScore }.thenBy { it.song.id })
     }
 
+    /**
+     * The Daily Mix: songs played most lately, alternating with songs played several times before
+     * that have not come up for a while, then library songs that fit the user's taste. The last
+     * part comes at the end, where similar songs from YouTube can take its place.
+     */
     suspend fun generateDailyMix(
         allSongs: List<Song>,
         favoriteSongIds: Set<String> = emptySet(),
-        limit: Int = 30,
+        limit: Int = DAILY_MIX_SIZE,
         calendar: Calendar = Calendar.getInstance()
     ): List<Song> {
         if (allSongs.isEmpty()) {
@@ -367,34 +372,24 @@ class DailyMixManager @Inject constructor(
         val seed = calendar.get(Calendar.YEAR) * 1000 + calendar.get(Calendar.DAY_OF_YEAR)
         val random = java.util.Random(seed.toLong())
 
-        val rankedSongs = computeRankedSongs(allSongs, favoriteSongIds, random)
-        if (rankedSongs.isEmpty()) {
-            return allSongs.shuffled(random).take(limit.coerceAtMost(allSongs.size))
-        }
+        val engagements = readEngagements()
+        val played = PlayedMix.pick(
+            entries = allSongs.mapNotNull { song ->
+                val stats = engagements[song.id]?.takeIf { it.realPlays > 0 } ?: return@mapNotNull null
+                PlayedMix.Entry(song, artistKey(song), stats.realPlays, stats.lastPlayedTimestamp, song.id in favoriteSongIds)
+            },
+            rotationSize = (limit * DAILY_ROTATION_SHARE).toInt(),
+            buriedSize = (limit * DAILY_BURIED_SHARE).toInt(),
+            maxPerArtist = DAILY_MAX_PER_ARTIST,
+            now = calendar.timeInMillis,
+            random = random
+        )
+        val known = PlayedMix.alternate(played.rotation, played.buried)
+        val knownIds = known.mapTo(HashSet()) { it.id }
 
-        val diversityState = DiversityState()
-        val selected = pickWithDiversity(rankedSongs, favoriteSongIds, limit, diversityState)
-        if (selected.size >= limit || selected.size == rankedSongs.size) {
-            return selected
-        }
-
-        val remainingRanked = rankedSongs.filterNot { candidate ->
-            selected.any { it.id == candidate.song.id }
-        }
-        val quotaFill = pickWithDiversity(remainingRanked, favoriteSongIds, limit - selected.size, diversityState)
-        val combined = (selected + quotaFill).distinctBy { it.id }.toMutableList()
-
-        if (combined.size < limit) {
-            val remaining = allSongs
-                .filterNot { song -> combined.any { it.id == song.id } }
-                .shuffled(random)
-            for (song in remaining) {
-                combined.add(song)
-                if (combined.size >= limit) break
-            }
-        }
-
-        return combined.take(limit.coerceAtMost(combined.size))
+        val unplayed = computeRankedSongs(allSongs, favoriteSongIds, random)
+            .filterNot { it.song.id in knownIds }
+        return known + pickWithDiversity(unplayed, favoriteSongIds, limit - known.size)
     }
 
     suspend fun generateYourMix(
@@ -615,5 +610,10 @@ class DailyMixManager @Inject constructor(
         private const val TAG = "DailyMixManager"
         private val SCORE_KEY_CANDIDATES = listOf("score", "count", "value")
         private const val DAILY_VARIETY_NOISE = 0.25
+
+        const val DAILY_MIX_SIZE = 50
+        private const val DAILY_ROTATION_SHARE = 0.42
+        private const val DAILY_BURIED_SHARE = 0.34
+        private const val DAILY_MAX_PER_ARTIST = 5
     }
 }

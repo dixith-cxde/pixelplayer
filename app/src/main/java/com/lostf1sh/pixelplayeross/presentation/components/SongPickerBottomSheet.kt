@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -349,7 +350,10 @@ fun SongPickerSelectionPane(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val interaction = remember { MutableInteractionSource() }
             FilterChip(
+                interactionSource = interaction,
+                modifier = Modifier.pressBounce(interaction),
                 selected = favoritesOnly,
                 onClick = { favoritesOnly = !favoritesOnly },
                 label = {

@@ -1,5 +1,7 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -96,25 +98,27 @@ fun RecentlyAddedSection(
             }
         }
 
-        LazyRow(
-            state = listState,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = contentPadding,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(
-                items = visibleSongs,
-                key = { it.id },
-                contentType = { "recently_added_card" }
-            ) { song ->
-                HomeSongCard(
-                    title = song.title,
-                    subtitle = song.displayArtist,
-                    artModel = song.albumArtUriString,
-                    isCurrent = currentSongId == song.id,
-                    onClick = { onSongClick(song) },
-                    onLongClick = { onSongLongClick(song) }
-                )
+        PressBounceGroup {
+            LazyRow(
+                state = listState,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(
+                    items = visibleSongs,
+                    key = { it.id },
+                    contentType = { "recently_added_card" }
+                ) { song ->
+                    HomeSongCard(
+                        title = song.title,
+                        subtitle = song.displayArtist,
+                        artModel = song.albumArtUriString,
+                        isCurrent = currentSongId == song.id,
+                        onClick = { onSongClick(song) },
+                        onLongClick = { onSongLongClick(song) }
+                    )
+                }
             }
         }
     }
@@ -158,11 +162,15 @@ fun HomeSongCard(
         null
     }
 
+    val interaction = remember { MutableInteractionSource() }
     Card(
         modifier = Modifier
             .width(HomeRecentlyAddedCardWidth)
+            .pressBounce(interaction, PRESS_GROW_CARD)
             .clip(cardShape)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
                 onClick = onClick,
                 onLongClick = onLongClick
             ),

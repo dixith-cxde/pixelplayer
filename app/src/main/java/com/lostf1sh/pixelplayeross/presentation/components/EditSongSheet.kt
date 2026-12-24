@@ -1,5 +1,7 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -404,29 +406,37 @@ private fun EditSongContent(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = rating == null,
-                                onClick = {
-                                    rating = null
-                                    customMetadataError = null
-                                },
-                                label = { Text(stringResource(R.string.edit_song_rating_not_set)) }
-                            )
-                            (0..5).forEach { value ->
+                        PressBounceGroup {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val clearInteraction = remember { MutableInteractionSource() }
                                 FilterChip(
-                                    selected = rating == value,
+                                    interactionSource = clearInteraction,
+                                    modifier = Modifier.pressBounce(clearInteraction),
+                                    selected = rating == null,
                                     onClick = {
-                                        rating = value
+                                        rating = null
                                         customMetadataError = null
                                     },
-                                    label = { Text(value.toString()) }
+                                    label = { Text(stringResource(R.string.edit_song_rating_not_set)) }
                                 )
+                                (0..5).forEach { value ->
+                                    val interaction = remember { MutableInteractionSource() }
+                                    FilterChip(
+                                        interactionSource = interaction,
+                                        modifier = Modifier.pressBounce(interaction),
+                                        selected = rating == value,
+                                        onClick = {
+                                            rating = value
+                                            customMetadataError = null
+                                        },
+                                        label = { Text(value.toString()) }
+                                    )
+                                }
                             }
                         }
 

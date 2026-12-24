@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -216,23 +217,28 @@ fun PlaybackSpeedControls(
             style = MaterialTheme.typography.labelLarge,
             color = colors.onSurfaceVariant
         )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            PlaybackSpeedUtils.PRESETS.forEach { preset ->
-                FilterChip(
-                    selected = PlaybackSpeedUtils.matches(draft, preset),
-                    onClick = { commit(preset) },
-                    label = {
-                        Text(
-                            stringResource(
-                                R.string.playback_speed_value,
-                                PlaybackSpeedUtils.formatCompact(preset, locale)
+        PressBounceGroup {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PlaybackSpeedUtils.PRESETS.forEach { preset ->
+                    val interaction = remember { MutableInteractionSource() }
+                    FilterChip(
+                        interactionSource = interaction,
+                        modifier = Modifier.pressBounce(interaction),
+                        selected = PlaybackSpeedUtils.matches(draft, preset),
+                        onClick = { commit(preset) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    R.string.playback_speed_value,
+                                    PlaybackSpeedUtils.formatCompact(preset, locale)
+                                )
                             )
-                        )
-                    }
-                )
+                        }
+                    )
+                }
             }
         }
 

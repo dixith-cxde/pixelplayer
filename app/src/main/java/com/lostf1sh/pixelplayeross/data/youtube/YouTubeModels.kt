@@ -115,6 +115,25 @@ data class YtSearchResult(
     val isEmpty: Boolean get() = songs.isEmpty() && albums.isEmpty() && artists.isEmpty()
 }
 
+/**
+ * Search results in the order they are shown: artists, then either [focusArtist]'s top songs first
+ * (the search was for the artist) or the matching songs first, then albums, then [moreSongs],
+ * which YouTube returned but which don't match the words searched for.
+ */
+@Immutable
+data class YtSearchPage(
+    val artists: List<YtArtist> = emptyList(),
+    val songs: List<YtSong> = emptyList(),
+    val focusArtist: YtArtist? = null,
+    val focusArtistFirst: Boolean = false,
+    val focusSongs: List<YtSong> = emptyList(),
+    val albums: List<YtAlbum> = emptyList(),
+    val moreSongs: List<YtSong> = emptyList(),
+) {
+    val isEmpty: Boolean
+        get() = artists.isEmpty() && songs.isEmpty() && focusSongs.isEmpty() && albums.isEmpty() && moreSongs.isEmpty()
+}
+
 @Immutable
 data class YtAlbumPage(val album: YtAlbum, val songs: List<YtSong>)
 

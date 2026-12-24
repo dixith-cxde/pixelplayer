@@ -2,6 +2,9 @@
 
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
+import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
 import android.net.Uri
 import java.util.Locale
 import androidx.activity.compose.BackHandler
@@ -1270,17 +1273,22 @@ private fun PlaylistFormContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SmartPlaylistRule.entries.forEach { rule ->
-                            FilterChip(
-                                selected = selectedSmartRule == rule,
-                                onClick = { onSmartRuleChange(rule) },
-                                label = { Text(smartPlaylistRuleTitle(rule)) },
-                                shape = CircleShape
-                            )
+                    PressBounceGroup {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SmartPlaylistRule.entries.forEach { rule ->
+                                val interaction = remember { MutableInteractionSource() }
+                                FilterChip(
+                                    interactionSource = interaction,
+                                    modifier = Modifier.pressBounce(interaction),
+                                    selected = selectedSmartRule == rule,
+                                    onClick = { onSmartRuleChange(rule) },
+                                    label = { Text(smartPlaylistRuleTitle(rule)) },
+                                    shape = CircleShape
+                                )
+                            }
                         }
                     }
 
