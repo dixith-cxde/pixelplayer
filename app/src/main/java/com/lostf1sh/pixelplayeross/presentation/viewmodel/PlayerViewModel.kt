@@ -1,5 +1,8 @@
 package com.lostf1sh.pixelplayeross.presentation.viewmodel
 
+import com.lostf1sh.pixelplayeross.data.youtube.RadioStyle
+import com.lostf1sh.pixelplayeross.data.NotInterestedStore
+import com.lostf1sh.pixelplayeross.data.HiddenMusic
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.net.Uri
@@ -21,7 +24,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -117,7 +119,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
@@ -126,7 +127,6 @@ import java.util.Locale
 import javax.inject.Inject
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
-import coil.memory.MemoryCache
 import com.lostf1sh.pixelplayeross.data.diagnostics.AdvancedPerformanceDiagnostics
 
 private const val ENABLE_FOLDERS_SOURCE_SWITCHING = true
@@ -303,7 +303,8 @@ class PlayerViewModel @Inject constructor(
     private val mediaControllerFactory: com.lostf1sh.pixelplayeross.data.media.MediaControllerFactory,
     private val dispatchers: DispatcherProvider,
     private val youTubeSongCatalog: com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongCatalog,
-    private val youTubeAutoplay: com.lostf1sh.pixelplayeross.data.youtube.YouTubeAutoplay
+    private val youTubeAutoplay: com.lostf1sh.pixelplayeross.data.youtube.YouTubeAutoplay,
+    private val notInterested: NotInterestedStore
 ) : ViewModel() {
 
     private var youTubeRadioJob: Job? = null
@@ -372,6 +373,100 @@ class PlayerViewModel @Inject constructor(
     fun setYouTubeAutoplay(enabled: Boolean) {
         viewModelScope.launch { userPreferencesRepository.setYouTubeAutoplay(enabled) }
     }
+
+    val youTubeRadioStyle: StateFlow<RadioStyle> = userPreferencesRepository.youTubeRadioStyleFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RadioStyle.BALANCED)
+
+    private var radioStyleJob: Job? = null
+
+    /** Saves the style and swaps the radio's songs still to come for ones that fit it. */
+    fun setYouTubeRadioStyle(style: RadioStyle) {
+        if (style == youTubeRadioStyle.value) return
+        // One after the other: a swap stopped halfway would leave the radio and the queue apart.
+        val previous = radioStyleJob
+        radioStyleJob = viewModelScope.launch {
+            userPreferencesRepository.setYouTubeRadioStyle(style)
+            previous?.join()
+            val upcoming = upcomingRadioSongs { true }
+            if (upcoming.isEmpty()) return@launch
+            val controller = mediaController ?: return@launch
+            val playing = controller.currentMediaItem?.mediaId
+            val request = directPlaybackToken
+            val kept = (0 until controller.mediaItemCount).map { controller.getMediaItemAt(it).mediaId }
+                .filterIndexed { index, id -> index <= controller.currentMediaItemIndex || id !in upcoming }
+            val songs = youTubeAutoplay.replaceUpcoming(kept, upcoming)
+            // Only while the same queue is still there; a song may have moved on meanwhile.
+            if (songs.isEmpty() || request != directPlaybackToken) return@launch
+            if ((0 until controller.mediaItemCount).none { controller.getMediaItemAt(it).mediaId == playing }) return@launch
+            removeUpcoming(upcoming)
+            controller.addMediaItems(songs.map { buildPlaybackMediaItem(it) })
+        }
+    }
+
+    /** Ids of the songs after the current one that a radio queued, not the user, and that match. */
+    private fun upcomingRadioSongs(matches: (String) -> Boolean): Set<String> {
+        val controller = mediaController ?: return emptySet()
+        val queued = youTubeAutoplay.queuedIds
+        return (controller.currentMediaItemIndex + 1 until controller.mediaItemCount)
+            .map { controller.getMediaItemAt(it).mediaId }
+            .filterTo(HashSet()) { it in queued && matches(it) }
+    }
+
+    private fun removeUpcoming(ids: Set<String>) {
+        val controller = mediaController ?: return
+        for (index in controller.mediaItemCount - 1 downTo controller.currentMediaItemIndex + 1) {
+            if (controller.getMediaItemAt(index).mediaId in ids) controller.removeMediaItem(index)
+        }
+    }
+
+    /** What was just hidden, shown with an Undo button for a few seconds. */
+    class HiddenNotice(val message: String, val undo: () -> Unit)
+
+    val hiddenMusic: StateFlow<HiddenMusic> = notInterested.hidden
+    private val _hiddenNotice = MutableStateFlow<HiddenNotice?>(null)
+    val hiddenNotice: StateFlow<HiddenNotice?> = _hiddenNotice.asStateFlow()
+    private var hiddenNoticeJob: Job? = null
+
+    fun isHiddenFromRecommendations(song: Song): Boolean = notInterested.hides(song)
+
+    fun mainArtistOf(song: Song): String? = notInterested.mainArtist(song)
+
+    fun hideSong(song: Song) {
+        notInterested.hideSong(song)
+        afterHiding(song.title) { notInterested.show(song) }
+    }
+
+    fun hideArtist(name: String) {
+        notInterested.hideArtist(name)
+        afterHiding(name) { notInterested.showArtist(name) }
+    }
+
+    fun recommendAgain(song: Song) = notInterested.show(song)
+
+    fun recommendSongAgain(key: String) = notInterested.showSong(key)
+
+    fun recommendArtistAgain(name: String) = notInterested.showArtist(name)
+
+    fun closeHiddenNotice() {
+        hiddenNoticeJob?.cancel()
+        _hiddenNotice.value = null
+    }
+
+    private fun afterHiding(name: String, undo: () -> Unit) {
+        // Out of the radio's songs still to come too; songs the user queued stay.
+        val hiddenIds = _playerUiState.value.currentPlaybackQueue.filter(notInterested::hides).mapTo(HashSet()) { it.id }
+        removeUpcoming(upcomingRadioSongs { it in hiddenIds })
+        _hiddenNotice.value = HiddenNotice(context.getString(R.string.not_interested_notice, name)) {
+            undo()
+            closeHiddenNotice()
+        }
+        hiddenNoticeJob?.cancel()
+        hiddenNoticeJob = viewModelScope.launch {
+            delay(HIDDEN_NOTICE_MS)
+            _hiddenNotice.value = null
+        }
+    }
+
     val albumArtPaletteStyle: StateFlow<AlbumArtPaletteStyle> = themePreferencesRepository
         .albumArtPaletteStyleFlow
         .stateIn(
@@ -846,6 +941,9 @@ class PlayerViewModel @Inject constructor(
             throw CancellationException("Stale full-queue playback request")
         }
     }
+
+    /** Changes whenever the user starts playing something, so a slow request can tell it is outdated. */
+    val playRequestId: Long get() = directPlaybackToken
 
     private fun beginDirectPlaybackRequest(): Long {
         directPlaybackToken += 1L
@@ -1420,8 +1518,14 @@ class PlayerViewModel @Inject constructor(
 
     val favoritesPagingFlow = libraryStateHolder.favoritesPagingFlow
 
-    val dailyMixSongs: StateFlow<ImmutableList<Song>> = dailyMixStateHolder.dailyMixSongs
-    val yourMixSongs: StateFlow<ImmutableList<Song>> = dailyMixStateHolder.yourMixSongs
+    val dailyMixSongs: StateFlow<ImmutableList<Song>> = dailyMixStateHolder.dailyMixSongs.withoutHidden()
+    val yourMixSongs: StateFlow<ImmutableList<Song>> = dailyMixStateHolder.yourMixSongs.withoutHidden()
+
+    /** Songs marked "Not interested" leave a mix at once, and come back with Undo. */
+    private fun StateFlow<ImmutableList<Song>>.withoutHidden(): StateFlow<ImmutableList<Song>> =
+        combine(this, notInterested.hidden) { songs, hidden ->
+            if (hidden.isEmpty) songs else songs.filterNot(notInterested::hides).toImmutableList()
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, value)
 
     fun removeFromDailyMix(songId: String) {
         dailyMixStateHolder.removeFromDailyMix(songId)
@@ -2953,6 +3057,7 @@ class PlayerViewModel @Inject constructor(
     fun playSongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null) {
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
+        youTubeAutoplay.endRadio()
         directPlaybackJob = viewModelScope.launch {
             transitionSchedulerJob?.cancel()
 
@@ -3005,6 +3110,7 @@ class PlayerViewModel @Inject constructor(
     ) {
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
+        youTubeAutoplay.endRadio()
         directPlaybackJob = viewModelScope.launch {
             val result = queueStateHolder.prepareShuffledQueueSuspending(
                 songsToPlay,
@@ -5348,3 +5454,4 @@ internal fun parsePersistedLyrics(rawLyrics: String?): Lyrics? {
 }
 
 private const val RADIO_SEED_WAIT_MS = 10_000L
+private const val HIDDEN_NOTICE_MS = 5_000L

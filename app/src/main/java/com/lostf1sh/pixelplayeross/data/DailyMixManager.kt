@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.data
 
+import com.lostf1sh.pixelplayeross.data.youtube.songKey
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.JsonElement
@@ -373,10 +374,22 @@ class DailyMixManager @Inject constructor(
         val random = java.util.Random(seed.toLong())
 
         val engagements = readEngagements()
+        // A song on the device and its YouTube copy are one song here: the first one given plays,
+        // with the plays of both.
+        val copies = allSongs.groupBy { songKey(it.title, it.primaryArtist.name) }.values
+        val songs = copies.map { it.first() }
         val played = PlayedMix.pick(
-            entries = allSongs.mapNotNull { song ->
-                val stats = engagements[song.id]?.takeIf { it.realPlays > 0 } ?: return@mapNotNull null
-                PlayedMix.Entry(song, artistKey(song), stats.realPlays, stats.lastPlayedTimestamp, song.id in favoriteSongIds)
+            entries = copies.mapNotNull { same ->
+                val stats = same.mapNotNull { engagements[it.id] }.filter { it.realPlays > 0 }
+                if (stats.isEmpty()) return@mapNotNull null
+                val song = same.first()
+                PlayedMix.Entry(
+                    item = song,
+                    artist = artistKey(song),
+                    plays = stats.sumOf { it.realPlays },
+                    lastPlayedAt = stats.maxOf { it.lastPlayedTimestamp },
+                    isFavorite = same.any { it.id in favoriteSongIds },
+                )
             },
             rotationSize = (limit * DAILY_ROTATION_SHARE).toInt(),
             buriedSize = (limit * DAILY_BURIED_SHARE).toInt(),
@@ -387,7 +400,7 @@ class DailyMixManager @Inject constructor(
         val known = PlayedMix.alternate(played.rotation, played.buried)
         val knownIds = known.mapTo(HashSet()) { it.id }
 
-        val unplayed = computeRankedSongs(allSongs, favoriteSongIds, random)
+        val unplayed = computeRankedSongs(songs, favoriteSongIds, random)
             .filterNot { it.song.id in knownIds }
         return known + pickWithDiversity(unplayed, favoriteSongIds, limit - known.size)
     }

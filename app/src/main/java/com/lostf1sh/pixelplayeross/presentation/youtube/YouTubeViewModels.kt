@@ -1,5 +1,14 @@
 package com.lostf1sh.pixelplayeross.presentation.youtube
 
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.SharingStarted
+import com.lostf1sh.pixelplayeross.data.youtube.YouTubeSearchCache
+import com.lostf1sh.pixelplayeross.data.NotInterestedStore
+import com.lostf1sh.pixelplayeross.di.DispatcherProvider
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -16,14 +25,12 @@ import com.lostf1sh.pixelplayeross.data.youtube.YtSong
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
@@ -46,8 +53,6 @@ private suspend fun <T> MutableStateFlow<YtUiState<T>>.load(block: suspend () ->
 /** How many likely-next songs get their stream URL resolved ahead of a tap. */
 private const val PREFETCH_COUNT = 3
 
-private const val SEARCH_RETRY_DELAY_MS = 500L
-
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class YouTubeViewModel @Inject constructor(
@@ -56,6 +61,9 @@ class YouTubeViewModel @Inject constructor(
     private val interestProfile: com.lostf1sh.pixelplayeross.data.youtube.YouTubeInterestProfile,
     private val streamProxy: com.lostf1sh.pixelplayeross.data.youtube.YouTubeStreamProxy,
     private val songCatalog: com.lostf1sh.pixelplayeross.data.youtube.YouTubeSongCatalog,
+    private val dispatchers: DispatcherProvider,
+    private val searchCache: YouTubeSearchCache,
+    private val notInterested: NotInterestedStore,
 ) : ViewModel() {
 
     /** Keeps these songs on the device so history, mixes, playlists and likes can show them. */
@@ -66,6 +74,10 @@ class YouTubeViewModel @Inject constructor(
 
 
     private val query = MutableStateFlow("")
+    /** The one search that may fill [search]; a newer one, typed or retried, replaces it. */
+    private var searchJob: Job? = null
+    private var searchingFor: String? = null
+    private var loadSongsJob: Job? = null
     private val _search = MutableStateFlow(YtUiState<YtSearchPage>())
     val search: StateFlow<YtUiState<YtSearchPage>> = _search.asStateFlow()
 
@@ -74,22 +86,66 @@ class YouTubeViewModel @Inject constructor(
     val settledQuery: StateFlow<String?> = _settledQuery.asStateFlow()
 
     private val _home = MutableStateFlow(YtUiState<YtHomeFeed>())
-    val home: StateFlow<YtUiState<YtHomeFeed>> = _home.asStateFlow()
+    /** The home feed; songs marked "Not interested" leave it at once, and come back with Undo. */
+    val home: StateFlow<YtUiState<YtHomeFeed>> = combine(_home, notInterested.hidden) { state, hidden ->
+        val feed = state.data
+        if (feed == null || hidden.isEmpty) state else state.copy(
+            data = feed.copy(
+                quickPicks = feed.quickPicks.filterNot(notInterested::hides),
+                shelves = feed.shelves.map { it.copy(songs = it.songs.filterNot(notInterested::hides)) }.filter { it.songs.isNotEmpty() },
+            )
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, _home.value)
+
+    private val _suggestions = MutableStateFlow<List<String>>(emptyList())
+    /** What YouTube Music suggests for the text typed so far. */
+    val suggestions: StateFlow<List<String>> = _suggestions.asStateFlow()
 
     init {
         viewModelScope.launch {
-            query.debounce(400).distinctUntilChanged().filter { it.isNotBlank() }
-                .collectLatest(::runSearch)
+            query.debounce(400).filter { it.isNotBlank() }
+                .collect { startSearch(it) }
+        }
+        viewModelScope.launch {
+            query.debounce(150).distinctUntilChanged().collectLatest { q ->
+                _suggestions.value = if (q.length < 2) emptyList() else try {
+                    innerTube.searchSuggestions(q)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.e(e, "YouTube search: no suggestions")
+                    emptyList()
+                }
+            }
         }
     }
 
     fun onQueryChanged(value: String) {
-        query.value = value.trim()
+        val q = value.trim()
+        query.value = q
+        if (q == _settledQuery.value) return
+        // Searched a moment ago: show it now, without waiting for the typing to end.
+        searchCache.get(q)?.let { page ->
+            searchJob?.cancel()
+            _search.value = YtUiState(data = page)
+            _settledQuery.value = q
+        }
     }
 
     fun retrySearch() {
         val q = query.value
-        if (q.isNotBlank()) viewModelScope.launch { runSearch(q) }
+        if (q.isNotBlank()) startSearch(q)
+    }
+
+    private fun startSearch(q: String) {
+        val shown = _search.value.data
+        if (_settledQuery.value == q && shown != null) {
+            finishSearch(q, shown)
+            return
+        }
+        if (searchingFor == q && searchJob?.isActive == true) return
+        searchJob?.cancel()
+        searchingFor = q
+        searchJob = viewModelScope.launch { runSearch(q) }
     }
 
     /**
@@ -101,32 +157,36 @@ class YouTubeViewModel @Inject constructor(
         // Results of the previous query must not pass for results of this one, even if it fails.
         _search.value = YtUiState()
         _search.load {
-            // One dropped request would leave the whole search empty, so it gets a second try.
-            val result = try {
-                innerTube.search(q)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.e(e, "YouTube search failed, trying once more")
-                delay(SEARCH_RETRY_DELAY_MS)
-                innerTube.search(q)
-            }
-            val arranger = YouTubeSearchArranger(q, result, interestProfile.searchInterest())
-            val artistPage = arranger.focusArtist?.let { artist ->
-                try {
-                    innerTube.artist(artist.browseId)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Timber.w(e, "YouTube search: artist page failed")
-                    null
-                }
-            }
-            arranger.arrange(artistPage).also { page ->
-                if (!page.isEmpty) interestProfile.recordSearch(q)
-                val first = if (page.focusArtistFirst) page.focusSongs + page.songs else page.songs + page.focusSongs
-                streamProxy.prefetch(first.take(PREFETCH_COUNT).map(YtSong::videoId))
-            }
+            withContext(dispatchers.default) { loadSearch(q) }
         }
         _settledQuery.value = q
+    }
+
+    private suspend fun loadSearch(q: String): YtSearchPage {
+        val result = innerTube.search(q)
+        val arranger = YouTubeSearchArranger(q, result, interestProfile.searchInterest())
+        val artistPage = arranger.focusArtist?.let { artist ->
+            try {
+                innerTube.artist(artist.browseId)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.w(e, "YouTube search: artist page failed")
+                null
+            }
+        }
+        return arranger.arrange(artistPage).also { page ->
+            // An incomplete answer is worth asking for again.
+            val isComplete = result.isComplete && (arranger.focusArtist == null || artistPage != null)
+            if (isComplete && !page.isEmpty) searchCache.put(q, page)
+            finishSearch(q, page)
+        }
+    }
+
+    /** Saves the search to the history and gets the likely next songs ready to play. */
+    private fun finishSearch(q: String, page: YtSearchPage) {
+        if (!page.isEmpty) interestProfile.recordSearch(q)
+        val first = if (page.focusArtistFirst) page.focusSongs + page.songs else page.songs + page.focusSongs
+        streamProxy.prefetch(first.take(PREFETCH_COUNT).map(YtSong::videoId))
     }
 
     /** Loads the top songs of an artist found by a search, to play them without opening the page. */
@@ -137,9 +197,10 @@ class YouTubeViewModel @Inject constructor(
     fun loadAlbumSongs(browseId: String, onLoaded: (List<YtSong>) -> Unit) =
         loadSongs(onLoaded) { innerTube.album(browseId).songs }
 
-    /** Calls [onLoaded] with an empty list when the songs can't be loaded. */
+    /** Calls [onLoaded] with an empty list when the songs can't be loaded; a newer load replaces this one. */
     private fun loadSongs(onLoaded: (List<YtSong>) -> Unit, load: suspend () -> List<YtSong>) {
-        viewModelScope.launch {
+        loadSongsJob?.cancel()
+        loadSongsJob = viewModelScope.launch {
             val songs = try {
                 load()
             } catch (e: Exception) {

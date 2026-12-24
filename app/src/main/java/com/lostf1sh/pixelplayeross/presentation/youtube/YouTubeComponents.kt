@@ -1,5 +1,7 @@
 package com.lostf1sh.pixelplayeross.presentation.youtube
 
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.material.icons.rounded.Search
 import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
 import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,31 +20,16 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,17 +37,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import coil.compose.AsyncImage
-import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.youtube.YtAlbum
 import com.lostf1sh.pixelplayeross.data.youtube.YtArtist
 import com.lostf1sh.pixelplayeross.data.youtube.YtSong
@@ -273,7 +253,8 @@ private fun YtCard(
 
 /**
  * Saved searches as a chip row. With an empty query it shows the latest ones; while typing it shows
- * past searches that contain the text. Tap fills the search, the x removes it from history.
+ * past searches that contain the text, then YouTube Music's suggestions. Tap fills the search, the
+ * x removes a past one from history.
  */
 @androidx.compose.runtime.Composable
 fun YtRecentSearches(
@@ -286,9 +267,16 @@ fun YtRecentSearches(
     val all by viewModel.recentSearches.collectAsState()
     val q = query.trim().lowercase()
     val shown = androidx.compose.runtime.remember(all, q) {
-        if (q.isEmpty()) all.take(10) else all.filter { it != q && it.contains(q) }.take(6)
+        if (q.isEmpty()) all.take(10) else all.filter { it != q && it.contains(q) }.take(3)
     }
-    if (shown.isEmpty()) return
+    val suggested by viewModel.suggestions.collectAsState()
+    val suggestions = remember(suggested, shown, q) {
+        if (q.isEmpty()) emptyList() else suggested.filter { it.lowercase() != q && it.lowercase() !in shown }
+    }
+    if (shown.isEmpty() && suggestions.isEmpty()) return
+    // The search is complete, so the keyboard makes way for its results.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val pick: (String) -> Unit = { keyboard?.hide(); onPick(it) }
     PressBounceGroup {
         LazyRow(
             modifier = modifier,
@@ -300,7 +288,7 @@ fun YtRecentSearches(
                 val interaction = remember { MutableInteractionSource() }
                 androidx.compose.material3.InputChip(
                     selected = false,
-                    onClick = { onPick(entry) },
+                    onClick = { pick(entry) },
                     interactionSource = interaction,
                     modifier = Modifier.pressBounce(interaction),
                     label = { Text(entry, maxLines = 1) },
@@ -312,6 +300,18 @@ fun YtRecentSearches(
                             modifier = androidx.compose.ui.Modifier.size(18.dp).clickable { viewModel.removeSearch(entry) },
                         )
                     },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                )
+            }
+            items(suggestions, key = { "suggestion_$it" }) { entry ->
+                val interaction = remember { MutableInteractionSource() }
+                androidx.compose.material3.InputChip(
+                    selected = false,
+                    onClick = { pick(entry) },
+                    interactionSource = interaction,
+                    modifier = Modifier.pressBounce(interaction),
+                    label = { Text(entry, maxLines = 1) },
+                    leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
                 )
             }

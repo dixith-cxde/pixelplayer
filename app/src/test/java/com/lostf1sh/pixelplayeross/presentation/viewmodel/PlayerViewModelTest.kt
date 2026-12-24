@@ -260,7 +260,10 @@ class PlayerViewModelTest {
             mockMediaControllerFactory,
             testDispatchers,
             io.mockk.mockk(relaxed = true),
-            io.mockk.mockk(relaxed = true)
+            io.mockk.mockk(relaxed = true),
+            io.mockk.mockk(relaxed = true) {
+                every { hidden } returns MutableStateFlow(com.lostf1sh.pixelplayeross.data.HiddenMusic())
+            }
         )
     }
 

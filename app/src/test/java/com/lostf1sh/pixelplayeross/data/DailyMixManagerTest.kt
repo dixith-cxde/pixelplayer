@@ -2,6 +2,7 @@ package com.lostf1sh.pixelplayeross.data
 
 import android.content.Context
 import com.lostf1sh.pixelplayeross.data.database.EngagementDao
+import com.lostf1sh.pixelplayeross.data.database.SongEngagementEntity
 import com.lostf1sh.pixelplayeross.data.model.Song
 import io.mockk.coEvery
 import io.mockk.every
@@ -34,6 +35,25 @@ class DailyMixManagerTest {
         assertEquals(monday, mondayAgain)
         val overlap = monday.intersect(tuesday.toSet()).size
         assertTrue(overlap < monday.size / 2, "expected a mostly new mix, overlap=$overlap")
+    }
+
+    @Test
+    fun `a song on the device and its YouTube copy appear once, with the plays of both`() = runTest {
+        val context = mockk<Context> { every { filesDir } returns tempDir }
+        val now = System.currentTimeMillis()
+        val dao = mockk<EngagementDao> {
+            coEvery { getAllEngagements() } returns listOf(
+                SongEngagementEntity("youtube_abcdefghijk", playCount = 40, totalPlayDurationMs = 7_200_000L, lastPlayedTimestamp = now)
+            )
+        }
+        val local = song(1)
+        val copy = local.copy(id = "youtube_abcdefghijk")
+
+        val mix = DailyMixManager(context, dao).generateDailyMix(listOf(song(2), local, copy)).map { it.id }
+
+        assertEquals("1", mix.first())
+        assertEquals(setOf("1", "2"), mix.toSet())
+        assertEquals(2, mix.size)
     }
 
     private fun day(year: Int, month: Int, dayOfMonth: Int) =

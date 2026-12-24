@@ -1,5 +1,9 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import com.lostf1sh.pixelplayeross.data.youtube.songKey
+import com.lostf1sh.pixelplayeross.presentation.youtube.SearchSkeleton
+import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchAlbumCarousel
+import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchAlbumCard
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
 import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
@@ -25,9 +29,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import com.lostf1sh.pixelplayeross.presentation.youtube.youTubeSearchItems
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,14 +45,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import com.lostf1sh.pixelplayeross.ui.theme.ShapeCache
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -58,7 +56,6 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DockedSearchBar
@@ -94,15 +91,11 @@ import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
 import com.lostf1sh.pixelplayeross.data.model.SearchHistoryItem
 import com.lostf1sh.pixelplayeross.data.model.SearchResultItem
 import com.lostf1sh.pixelplayeross.data.model.Song
-import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
-import com.lostf1sh.pixelplayeross.presentation.components.SmartImageListTargetSize
 import com.lostf1sh.pixelplayeross.presentation.components.SongInfoBottomSheet
-import com.lostf1sh.pixelplayeross.presentation.components.albumTitleMarquee
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.sharedPlayerViewModel
 import com.lostf1sh.pixelplayeross.ui.theme.LocalPixelPlayerDarkTheme
 import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
@@ -112,14 +105,12 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusModifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -127,18 +118,18 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavHostController
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.diagnostics.AdvancedPerformanceDiagnostics
-import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
 import com.lostf1sh.pixelplayeross.presentation.components.PlaylistBottomSheet
-import com.lostf1sh.pixelplayeross.presentation.components.PlaylistCover
 import com.lostf1sh.pixelplayeross.presentation.components.resolveMainScreenBottomGradientHeight
 import com.lostf1sh.pixelplayeross.presentation.components.resolveNavBarOccupiedHeight
 import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
 import com.lostf1sh.pixelplayeross.presentation.screens.search.components.GenreCategoriesGrid
+import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchResultArtistItem
+import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchResultPlaylistItem
+import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchResultSectionHeader
 import com.lostf1sh.pixelplayeross.presentation.selection.dragToSelect
 import com.lostf1sh.pixelplayeross.presentation.selection.rememberDragToSelectState
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlaylistViewModel
-import com.lostf1sh.pixelplayeross.utils.formatSongCount
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -146,17 +137,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import timber.log.Timber
 import com.lostf1sh.pixelplayeross.presentation.components.subcomps.EnhancedSongListItem
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -173,7 +156,6 @@ import com.lostf1sh.pixelplayeross.presentation.components.DeletePlaylistsConfir
 import com.lostf1sh.pixelplayeross.presentation.components.subcomps.SelectionActionRow
 import com.lostf1sh.pixelplayeross.presentation.components.subcomps.SelectionCountPill
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.CloudDownloadsViewModel
-import androidx.compose.runtime.State
 import androidx.compose.ui.unit.Dp
 
 private data class SearchUiSlice(
@@ -183,7 +165,6 @@ private data class SearchUiSlice(
 
 private const val MAX_ALBUM_MULTI_SELECTION = 6
 
-@androidx.annotation.OptIn(UnstableApi::class)
 /** How long library results wait for YouTube's, so both appear at once. */
 private const val YOUTUBE_WAIT_MS = 4_000L
 
@@ -194,6 +175,7 @@ private class ShownSearch(
     val youTubeSlot: YouTubeSearchSlot?
 )
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SearchScreen(
@@ -686,11 +668,7 @@ fun SearchScreen(
                             }
                             val shown = lastShown[0]
                             if (shown == null) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(top = 48.dp)
-                                )
+                                SearchSkeleton()
                             } else {
                                 Crossfade(
                                     targetState = shown.results.isEmpty() && shown.youTubeSlot == null,
@@ -1095,18 +1073,6 @@ fun SearchScreen(
 }
 
 @Composable
-fun SearchResultSectionHeader(title: String, isFirst: Boolean = false) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-        modifier = Modifier
-            .fillMaxWidth()
-            // Between sections the heading keeps more distance from the section above it.
-            .padding(start = 4.dp, end = 4.dp, top = if (isFirst) 8.dp else 16.dp, bottom = 8.dp)
-    )
-}
-
-@Composable
 fun SearchHistoryList(
     historyItems: ImmutableList<SearchHistoryItem>,
     onHistoryClick: (String) -> Unit,
@@ -1331,6 +1297,10 @@ fun SearchResultsList(
         SearchFilterType.ALBUMS,
         SearchFilterType.PLAYLISTS
     )
+    // Songs already listed from the library are not repeated under "From YouTube".
+    val youTubePage = remember(youTubeSlot?.state?.data, songResultsQueue) {
+        youTubeSlot?.state?.data?.without(songResultsQueue.mapTo(HashSet()) { songKey(it.title, it.primaryArtist.name) })
+    }
     val hasLocalArtists = !groupedResults[SearchFilterType.ARTISTS].isNullOrEmpty()
     val youTubeArtists = when (selectedFilter) {
         SearchFilterType.ALL, SearchFilterType.YOUTUBE -> youTubeSlot?.artistsBeside(
@@ -1360,7 +1330,11 @@ fun SearchResultsList(
                 val itemsForSection = groupedResults[filterType].orEmpty()
                 if (itemsForSection.isNotEmpty()) {
                     add(null)
-                    itemsForSection.forEach { add((it as? SearchResultItem.SongItem)?.song) }
+                    if (filterType == SearchFilterType.ALBUMS) {
+                        add(null) // all in one carousel
+                    } else {
+                        itemsForSection.forEach { add((it as? SearchResultItem.SongItem)?.song) }
+                    }
                 }
                 if (filterType == SearchFilterType.ARTISTS) repeat(youTubeArtistItemCount) { add(null) }
             }
@@ -1414,7 +1388,42 @@ fun SearchResultsList(
                     )
                 }
 
-                items(
+                if (filterType == SearchFilterType.ALBUMS) {
+                    // Keyed by the query too, so another search starts at its first album.
+                    item(key = "albums_$searchQuery", contentType = "search_albums") {
+                        SearchAlbumCarousel(
+                            albums = itemsForSection.mapNotNull { (it as? SearchResultItem.AlbumItem)?.album }.map { album ->
+                                SearchAlbumCard(
+                                    key = "album_${album.id}",
+                                    title = album.title,
+                                    subtitle = album.artist,
+                                    artwork = album.albumArtUriString,
+                                    onOpen = {
+                                        if (isAlbumSelectionMode) {
+                                            onAlbumSelectionToggle(album)
+                                        } else {
+                                            navController.navigateSafelyReplacing(
+                                                route = Screen.AlbumDetail.createRoute(album.id),
+                                                patternToPop = Screen.AlbumDetail.route
+                                            )
+                                            onItemSelected()
+                                        }
+                                    },
+                                    onPlay = if (isAlbumSelectionMode) null else {
+                                        {
+                                            playerViewModel.playAlbum(album)
+                                            onItemSelected()
+                                        }
+                                    },
+                                    onLongPress = { onAlbumLongPress(album) },
+                                    isSelected = album.id in selectedAlbumIds,
+                                    selectionIndex = getAlbumSelectionIndex(album.id),
+                                )
+                            },
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                    }
+                } else items(
                     count = itemsForSection.size,
                     key = { index ->
                         val item = itemsForSection[index]
@@ -1456,38 +1465,8 @@ fun SearchResultsList(
                                 )
                             }
 
-                            is SearchResultItem.AlbumItem -> {
-                                val onPlayClick = remember(item.album, playerViewModel, onItemSelected) {
-                                    {
-                                        Timber.tag("SearchScreen")
-                                            .d("Album clicked: ${item.album.title}")
-                                        playerViewModel.playAlbum(item.album)
-                                        onItemSelected()
-                                    }
-                                }
-                                val onOpenClick = remember(
-                                    item.album,
-                                    playerViewModel, onItemSelected
-                                ) {
-                                    {
-                                        navController.navigateSafelyReplacing(
-                                            route = Screen.AlbumDetail.createRoute(item.album.id),
-                                            patternToPop = Screen.AlbumDetail.route
-                                        )
-                                        onItemSelected()
-                                    }
-                                }
-                                SearchResultAlbumItem(
-                                    album = item.album,
-                                    onPlayClick = onPlayClick,
-                                    onOpenClick = onOpenClick,
-                                    isSelected = item.album.id in selectedAlbumIds,
-                                    selectionIndex = getAlbumSelectionIndex(item.album.id),
-                                    isSelectionMode = isAlbumSelectionMode,
-                                    onLongPress = { onAlbumLongPress(item.album) },
-                                    onSelectionToggle = { onAlbumSelectionToggle(item.album) }
-                                )
-                            }
+                            // Albums are one carousel, above.
+                            is SearchResultItem.AlbumItem -> Unit
 
                             is SearchResultItem.ArtistItem -> {
                                 val onPlayClick = remember(item.artist, playerViewModel, onItemSelected) {
@@ -1573,353 +1552,7 @@ fun SearchResultsList(
                 youTubeArtistRows(youTubeArtists, youTubeSlot)
             }
         }
-        if (youTubeSlot != null) youTubeSearchItems(youTubeSlot, selectedFilter)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SearchResultAlbumItem(
-    album: Album,
-    onOpenClick: () -> Unit,
-    onPlayClick: () -> Unit,
-    isSelected: Boolean = false,
-    selectionIndex: Int? = null,
-    isSelectionMode: Boolean = false,
-    onLongPress: () -> Unit = {},
-    onSelectionToggle: () -> Unit = {}
-) {
-    val itemShape = remember {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 26.dp,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusTR = 26.dp,
-            smoothnessAsPercentBR = 60,
-            cornerRadiusBR = 26.dp,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusBL = 26.dp,
-            smoothnessAsPercentTL = 60
-        )
-    }
-
-    val selectionScale by animateSelectionScale(isSelected)
-    val selectionBorderWidth by animateSelectionBorderWidth(isSelected)
-
-    Card(
-        shape = itemShape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .searchResultSelection(
-                shape = itemShape,
-                scale = selectionScale,
-                borderWidth = selectionBorderWidth,
-                borderColor = MaterialTheme.colorScheme.primary,
-                isSelected = isSelected,
-                isSelectionMode = isSelectionMode,
-                onClick = onOpenClick,
-                onLongPress = onLongPress,
-                onSelectionToggle = onSelectionToggle
-            )
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SmartImage(
-                    model = album.albumArtUriString,
-                    contentDescription = stringResource(R.string.cd_album_art_of, album.title),
-                    targetSize = SmartImageListTargetSize,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(itemShape)
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = album.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.albumTitleMarquee(),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Text(
-                        text = album.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                FilledIconButton(
-                    onClick = onPlayClick,
-                    modifier = Modifier.size(40.dp),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
-                        contentColor = MaterialTheme.colorScheme.onSecondary
-                    )
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.cd_play_album), modifier = Modifier.size(24.dp))
-                }
-            }
-            if (isSelectionMode && isSelected) {
-                SearchSelectionBadge(
-                    selectionIndex = selectionIndex,
-                    modifier = Modifier.align(Alignment.TopEnd)
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SearchResultArtistItem(
-    artist: Artist,
-    onOpenClick: () -> Unit,
-    onPlayClick: () -> Unit,
-    subtitle: String = formatSongCount(artist.songCount)
-) {
-    val itemShape = remember {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 26.dp,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusTR = 26.dp,
-            smoothnessAsPercentBR = 60,
-            cornerRadiusBR = 26.dp,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusBL = 26.dp,
-            smoothnessAsPercentTL = 60
-        )
-    }
-
-    Card(
-        onClick = onOpenClick,
-        shape = itemShape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (!artist.effectiveImageUrl.isNullOrBlank()) {
-                SmartImage(
-                    model = artist.effectiveImageUrl,
-                    contentDescription = stringResource(R.string.cd_artist_format, artist.name),
-                    targetSize = SmartImageListTargetSize,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(ShapeCache.expressiveAvatar)
-                )
-            } else {
-                Icon(
-                    painter = painterResource(id = R.drawable.rounded_artist_24),
-                    contentDescription = stringResource(R.string.cd_artist_icon),
-                    modifier = Modifier
-                        .size(56.dp)
-                        .background(MaterialTheme.colorScheme.tertiaryContainer, ShapeCache.expressiveAvatar)
-                        .padding(12.dp),
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = artist.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            FilledIconButton(
-                onClick = onPlayClick,
-                modifier = Modifier.size(40.dp),
-                shape = CircleShape,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.8f),
-                    contentColor = MaterialTheme.colorScheme.onTertiary
-                )
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.cd_play_artist), modifier = Modifier.size(24.dp))
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SearchResultPlaylistItem(
-    playlist: Playlist,
-    playlistSongs: ImmutableList<Song>,
-    onOpenClick: () -> Unit,
-    onPlayClick: () -> Unit,
-    isSelected: Boolean = false,
-    selectionIndex: Int? = null,
-    isSelectionMode: Boolean = false,
-    onLongPress: () -> Unit = {},
-    onSelectionToggle: () -> Unit = {}
-) {
-    val itemShape = remember {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 26.dp,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusTR = 26.dp,
-            smoothnessAsPercentBR = 60,
-            cornerRadiusBR = 26.dp,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusBL = 26.dp,
-            smoothnessAsPercentTL = 60
-        )
-    }
-
-    val selectionScale by animateSelectionScale(isSelected)
-    val selectionBorderWidth by animateSelectionBorderWidth(isSelected)
-
-    Card(
-        shape = itemShape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .searchResultSelection(
-                shape = itemShape,
-                scale = selectionScale,
-                borderWidth = selectionBorderWidth,
-                borderColor = MaterialTheme.colorScheme.primary,
-                isSelected = isSelected,
-                isSelectionMode = isSelectionMode,
-                onClick = onOpenClick,
-                onLongPress = onLongPress,
-                onSelectionToggle = onSelectionToggle
-            )
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PlaylistCover(
-                    playlist = playlist,
-                    playlistSongs = playlistSongs,
-                    size = 56.dp
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = playlist.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = formatSongCount(playlist.songIds.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                FilledIconButton(
-                    onClick = onPlayClick,
-                    modifier = Modifier.size(40.dp),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.cd_play_playlist), modifier = Modifier.size(24.dp))
-                }
-            }
-            if (isSelectionMode && isSelected) {
-                SearchSelectionBadge(
-                    selectionIndex = selectionIndex,
-                    modifier = Modifier.align(Alignment.TopEnd)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun animateSelectionScale(isSelected: Boolean): State<Float> = animateFloatAsState(
-    targetValue = if (isSelected) 0.98f else 1f,
-    animationSpec = tween(durationMillis = 200),
-    label = "searchSelectionScale"
-)
-
-@Composable
-private fun animateSelectionBorderWidth(isSelected: Boolean): State<Dp> = animateDpAsState(
-    targetValue = if (isSelected) 2.dp else 0.dp,
-    animationSpec = tween(durationMillis = 200),
-    label = "searchSelectionBorder"
-)
-
-private fun Modifier.searchResultSelection(
-    shape: Shape,
-    scale: Float,
-    borderWidth: Dp,
-    borderColor: Color,
-    isSelected: Boolean,
-    isSelectionMode: Boolean,
-    onClick: () -> Unit,
-    onLongPress: () -> Unit,
-    onSelectionToggle: () -> Unit
-): Modifier = this
-    .scale(scale)
-    .then(if (isSelected) Modifier.border(borderWidth, borderColor, shape) else Modifier)
-    .clip(shape)
-    .combinedClickable(
-        onClick = if (isSelectionMode) onSelectionToggle else onClick,
-        onLongClick = onLongPress
-    )
-
-@Composable
-private fun SearchSelectionBadge(
-    selectionIndex: Int?,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .padding(8.dp)
-            .size(24.dp)
-            .background(
-                color = MaterialTheme.colorScheme.primary,
-                shape = CircleShape
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = selectionIndex?.toString() ?: "✓",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onPrimary,
-            fontWeight = FontWeight.Bold
-        )
+        if (youTubeSlot != null) youTubeSearchItems(youTubeSlot, youTubePage, selectedFilter, searchQuery)
     }
 }
 

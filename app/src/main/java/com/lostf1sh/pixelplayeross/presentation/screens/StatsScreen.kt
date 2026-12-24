@@ -2,6 +2,7 @@
 
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import com.lostf1sh.pixelplayeross.presentation.components.rememberPressPulse
 import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
 import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
 import com.lostf1sh.pixelplayeross.presentation.components.PRESS_GROW_CARD
@@ -27,7 +28,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -546,7 +546,7 @@ private fun animatedPressScale(
     interactionSource: InteractionSource,
     pressedScale: Float = 0.96f
 ): State<Float> {
-    val pressed by interactionSource.collectIsPressedAsState()
+    val pressed = rememberPressPulse(interactionSource)
     return animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
         animationSpec = spring(

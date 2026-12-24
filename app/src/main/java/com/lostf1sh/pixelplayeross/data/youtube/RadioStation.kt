@@ -40,6 +40,9 @@ private val TITLE_EXTRAS = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+/** How much of a radio is songs the user already plays, and how much is new to them. */
+enum class RadioStyle { FAMILIAR, BALANCED, DISCOVER }
+
 /**
  * One radio, tied for its whole life to the song it was started from.
  *
@@ -54,6 +57,8 @@ internal class RadioStation(
     album: List<YtSong>,
     artistTopSongs: List<YtSong>,
     random: Random = Random(),
+    /** Songs the user does not want recommended; asked for every pick, as that can change meanwhile. */
+    private val isHidden: (RadioCandidate) -> Boolean = { false },
 ) {
     private enum class Bucket { ARTIST_PLAYED, ALBUM, ARTIST_TOP, SIMILAR_PLAYED, SIMILAR }
 
@@ -64,6 +69,7 @@ internal class RadioStation(
 
     private val buckets: Map<Bucket, MutableList<RadioCandidate>>
     private val usedKeys = hashSetOf(seedKey)
+    private val playedKeys: Set<String>
     private var slot = 0
     private var lastArtist = seedArtist
 
@@ -74,6 +80,7 @@ internal class RadioStation(
             .sortedByDescending { it.second }
             .map { RadioCandidate.of(it.first) }
         val playedRank = known.withIndex().associate { (index, candidate) -> candidate.key to index }
+        playedKeys = playedRank.keys
         buckets = mapOf(
             Bucket.ARTIST_PLAYED to known.filterTo(mutableListOf(), ::isBySeedArtist),
             // Interludes and skits only when the user has played them.
@@ -104,7 +111,7 @@ internal class RadioStation(
     /** Similar songs that could still play. */
     fun similarLeft(skip: Set<String>): Int =
         (buckets.getValue(Bucket.SIMILAR) + buckets.getValue(Bucket.SIMILAR_PLAYED))
-            .filter { it.key !in usedKeys && it.song.id !in skip }.distinctBy { it.key }.size
+            .filter { it.key !in usedKeys && it.song.id !in skip && !isHidden(it) }.distinctBy { it.key }.size
 
     /** Lets every song play again, for a radio that has used up its circle. */
     fun startOver() {
@@ -112,23 +119,41 @@ internal class RadioStation(
         usedKeys += seedKey
     }
 
+    /** Lets the songs with these [ids] play again: they were queued but taken out before playing. */
+    fun putBack(ids: Set<String>) {
+        buckets.values.forEach { songs -> songs.forEach { if (it.song.id in ids) usedKeys -= it.key } }
+        usedKeys += seedKey
+    }
+
     /**
      * Up to [count] songs in playing order. [skip] (song ids) never play; [heardLately] only holds
      * back suggestions, not songs the user has chosen to listen to before.
      */
-    fun next(count: Int, skip: Set<String>, heardLately: Set<String> = emptySet()): List<RadioCandidate> {
+    fun next(
+        count: Int,
+        skip: Set<String>,
+        heardLately: Set<String> = emptySet(),
+        style: RadioStyle = RadioStyle.BALANCED,
+    ): List<RadioCandidate> {
         val out = ArrayList<RadioCandidate>(count)
         val perArtist = HashMap<String, Int>()
 
-        fun find(bucket: Bucket, strict: Boolean): RadioCandidate? = buckets.getValue(bucket).firstOrNull {
-            it.key !in usedKeys && it.song.id !in skip &&
+        fun find(bucket: Bucket, strict: Boolean): RadioCandidate? = buckets.getValue(bucket).let {
+            // Discover starts from the far end: less expected artists, and their less known songs.
+            if (style == RadioStyle.DISCOVER && bucket == Bucket.SIMILAR) it.asReversed() else it
+        }.firstOrNull {
+            it.key !in usedKeys && it.song.id !in skip && !isHidden(it) &&
                 (!strict || (it.mainArtist != lastArtist &&
                     (isBySeedArtist(it) || (perArtist[it.mainArtist] ?: 0) < MAX_PER_SIMILAR_ARTIST) &&
-                    (bucket == Bucket.ARTIST_PLAYED || bucket == Bucket.SIMILAR_PLAYED || it.song.id !in heardLately)))
+                    (bucket == Bucket.ARTIST_PLAYED || bucket == Bucket.SIMILAR_PLAYED || it.song.id !in heardLately) &&
+                    // Discover keeps known songs to the slots meant for them.
+                    (style != RadioStyle.DISCOVER || bucket == Bucket.SIMILAR_PLAYED || it.key !in playedKeys)))
         }
+        val pattern = PATTERNS.getValue(style)
 
         while (out.size < count) {
-            val order = FALLBACKS.getValue(PATTERN[slot % PATTERN.size])
+            val wanted = pattern[slot % pattern.size]
+            val order = if (style == RadioStyle.FAMILIAR && wanted == Bucket.SIMILAR_PLAYED) FAMILIAR_FALLBACK else FALLBACKS.getValue(wanted)
             val pick = order.firstNotNullOfOrNull { find(it, strict = true) }
                 ?: order.firstNotNullOfOrNull { find(it, strict = false) }
                 ?: break
@@ -146,11 +171,29 @@ internal class RadioStation(
         const val MIN_ALBUM_TRACK_MS = 90_000L
         val ALTERED_EDIT = Regex("\\b(sped[ -]?up|slowed|nightcore)\\b", RegexOption.IGNORE_CASE)
 
-        /** Of ten songs, four are the seed artist's and six are similar artists', two of those known. */
-        val PATTERN = listOf(
-            Bucket.SIMILAR, Bucket.ARTIST_PLAYED, Bucket.SIMILAR_PLAYED, Bucket.ALBUM, Bucket.SIMILAR,
-            Bucket.SIMILAR, Bucket.ARTIST_PLAYED, Bucket.SIMILAR_PLAYED, Bucket.ARTIST_TOP, Bucket.SIMILAR,
+        /**
+         * The order songs are taken in, ten at a time. Balanced: four by the seed's artist and six by
+         * similar artists, two of those known. Familiar: mostly songs the user plays. Discover:
+         * mostly similar artists' songs the user has not played.
+         */
+        val PATTERNS = mapOf(
+            RadioStyle.FAMILIAR to listOf(
+                Bucket.SIMILAR_PLAYED, Bucket.ARTIST_PLAYED, Bucket.SIMILAR_PLAYED, Bucket.ALBUM, Bucket.SIMILAR_PLAYED,
+                Bucket.ARTIST_PLAYED, Bucket.SIMILAR, Bucket.ARTIST_TOP, Bucket.SIMILAR_PLAYED, Bucket.ARTIST_PLAYED,
+            ),
+            RadioStyle.BALANCED to listOf(
+                Bucket.SIMILAR, Bucket.ARTIST_PLAYED, Bucket.SIMILAR_PLAYED, Bucket.ALBUM, Bucket.SIMILAR,
+                Bucket.SIMILAR, Bucket.ARTIST_PLAYED, Bucket.SIMILAR_PLAYED, Bucket.ARTIST_TOP, Bucket.SIMILAR,
+            ),
+            RadioStyle.DISCOVER to listOf(
+                Bucket.SIMILAR, Bucket.SIMILAR, Bucket.ALBUM, Bucket.SIMILAR, Bucket.SIMILAR,
+                Bucket.SIMILAR_PLAYED, Bucket.SIMILAR, Bucket.ARTIST_TOP, Bucket.SIMILAR, Bucket.SIMILAR,
+            ),
         )
+
+        /** With nothing known by similar artists, the seed's own artist is the most familiar. */
+        val FAMILIAR_FALLBACK =
+            listOf(Bucket.SIMILAR_PLAYED, Bucket.ARTIST_PLAYED, Bucket.ARTIST_TOP, Bucket.ALBUM, Bucket.SIMILAR)
 
         /** What plays when a slot's own bucket has nothing left. */
         val FALLBACKS = mapOf(

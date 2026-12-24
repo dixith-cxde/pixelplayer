@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,6 +46,8 @@ class DailyMixStateHolder @Inject constructor(
     private val mixDiscovery: com.lostf1sh.pixelplayeross.data.youtube.YouTubeMixDiscovery? = null,
     /** Brings back streamed songs older than the listen store keeps; null leaves them out (tests). */
     private val listeningHistory: com.lostf1sh.pixelplayeross.data.ListeningHistory? = null,
+    /** Songs the user does not want recommended; null hides nothing (tests). */
+    private val notInterested: com.lostf1sh.pixelplayeross.data.NotInterestedStore? = null,
 ) {
     private var scope: CoroutineScope? = null
     private var updateJob: Job? = null
@@ -150,7 +151,8 @@ class DailyMixStateHolder @Inject constructor(
         keepReplacedDailyMix: Boolean
     ) {
         val replacementsBefore = synchronized(dailyMixLock) { dailyMixReplacements }
-        val allSongs = musicRepository.getAllSongsOnce()
+        fun isWanted(song: Song) = notInterested?.hides(song) != true
+        val allSongs = musicRepository.getAllSongsOnce().filter(::isWanted)
         // Both mixes also draw from songs the user streamed from YouTube (their plays are scored
         // through the same engagement table, keyed by `youtube_<id>`).
         youTubeListenStore.awaitLoaded()
@@ -158,6 +160,7 @@ class DailyMixStateHolder @Inject constructor(
             listeningHistory?.played().orEmpty().mapNotNull { it.youTube })
             .distinctBy { it.videoId }
             .map { it.toSong() }
+            .filter(::isWanted)
         lastMixListenCount = youTubeListenStore.listens.value.size
         if (allSongs.isEmpty() && streamedSongs.isEmpty()) {
             _yourMixSongs.value = persistentListOf()
@@ -168,10 +171,13 @@ class DailyMixStateHolder @Inject constructor(
         // Songs the user knows, wherever they were played, plus a few similar ones from YouTube
         // right after the song they sound like. Those push out the unplayed songs at the end.
         val dailyMix = dailyMixManager.generateDailyMix(allSongs + streamedSongs, favoriteIds, DailyMixManager.DAILY_MIX_SIZE)
+        val newSongs = maxOf(DAILY_MIX_NEW_SONGS, DailyMixManager.DAILY_MIX_SIZE - dailyMix.size)
         val related = mixDiscovery?.relatedFor(
             mix = dailyMix,
             exclude = (dailyMix + streamedSongs).mapTo(HashSet()) { it.id },
-            wanted = maxOf(DAILY_MIX_NEW_SONGS, DailyMixManager.DAILY_MIX_SIZE - dailyMix.size),
+            wanted = newSongs,
+            // Songs after these are pushed out, and what follows them would go too.
+            seedRange = DailyMixManager.DAILY_MIX_SIZE - newSongs,
         ).orEmpty()
         val mix = dailyMix.flatMap { listOf(it) + related[it.id].orEmpty() }
             .distinctBy { it.id }

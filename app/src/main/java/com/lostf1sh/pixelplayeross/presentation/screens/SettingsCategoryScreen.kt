@@ -2,6 +2,8 @@
 
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import androidx.compose.material.icons.rounded.Block
+import com.lostf1sh.pixelplayeross.presentation.components.HiddenMusicSheet
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.components.BackupModuleSelectionDialog
 import com.lostf1sh.pixelplayeross.presentation.components.BackupPasswordPromptDialog
@@ -233,6 +235,7 @@ fun SettingsCategoryScreen(
     var syncRequestObservedRunning by remember { mutableStateOf(false) }
     var syncIndicatorLabel by remember { mutableStateOf<String?>(null) }
     var showRebuildDatabaseWarning by remember { mutableStateOf(false) }
+    var showHiddenMusic by remember { mutableStateOf(false) }
     var showRegenerateDailyMixDialog by remember { mutableStateOf(false) }
     var showRegenerateStatsDialog by remember { mutableStateOf(false) }
     var showRegenerateAllPalettesDialog by remember { mutableStateOf(false) }
@@ -480,6 +483,13 @@ fun SettingsCategoryScreen(
                                     trailingIcon = { Icon(Icons.Rounded.ChevronRight, stringResource(R.string.cd_open), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     modifier = Modifier.settingHighlight("item_library_artists", highlightKey),
                                     onClick = { navController.navigateSafely(Screen.ArtistSettings.createRoute()) }
+                                )
+                                SettingsItem(
+                                    title = stringResource(R.string.not_interested),
+                                    subtitle = stringResource(R.string.not_interested_settings_subtitle),
+                                    leadingIcon = { Icon(Icons.Rounded.Block, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, stringResource(R.string.cd_open), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    onClick = { showHiddenMusic = true }
                                 )
                                 SwitchSettingItem(
                                     title = stringResource(R.string.setcat_group_local_albums_by_title),
@@ -1617,6 +1627,10 @@ fun SettingsCategoryScreen(
     }
 
     
+    if (showHiddenMusic) {
+        HiddenMusicSheet(playerViewModel = playerViewModel, onDismiss = { showHiddenMusic = false })
+    }
+
     if (showRebuildDatabaseWarning) {
         AlertDialog(
             icon = { Icon(Icons.Outlined.Warning, null, tint = MaterialTheme.colorScheme.error) },

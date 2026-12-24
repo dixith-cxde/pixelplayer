@@ -1117,6 +1117,33 @@ class MainActivity : ComponentActivity() {
                     isNavBarHidden = isNavBarEffectivelyHidden
                 )
 
+                val hiddenNotice by playerViewModel.hiddenNotice.collectAsStateWithLifecycle()
+                // Above the player sheet, as songs can be hidden from there too. Kept while the bar slides out.
+                val lastNotice = remember { arrayOfNulls<PlayerViewModel.HiddenNotice>(1) }
+                hiddenNotice?.let { lastNotice[0] = it }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = hiddenNotice != null,
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = containerHeight - with(density) { sheetCollapsedTargetY.toDp() } + 8.dp)
+                        .padding(horizontal = horizontalPadding)
+                ) {
+                    lastNotice[0]?.let { notice ->
+                        DismissUndoBar(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(MiniPlayerHeight)
+                                .padding(horizontal = 14.dp),
+                            onUndo = notice.undo,
+                            onClose = playerViewModel::closeHiddenNotice,
+                            durationMillis = 5_000L,
+                            message = notice.message
+                        )
+                    }
+                }
+
                 // Phones draw the bottom bar here, above the player sheet. The sheet's container
                 // spans the strip below the mini player, so in the Scaffold's bottomBar slot the
                 // navigation items sat under it and never received taps (#272).

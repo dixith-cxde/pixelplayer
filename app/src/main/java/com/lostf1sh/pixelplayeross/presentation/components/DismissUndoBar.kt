@@ -40,7 +40,8 @@ fun DismissUndoBar(
     modifier: Modifier = Modifier,
     onUndo: () -> Unit,
     onClose: () -> Unit,
-    durationMillis: Long
+    durationMillis: Long,
+    message: String = stringResource(R.string.playlist_dismissed_message)
 ) {
     val progress = remember { Animatable(1f) }
 
@@ -70,8 +71,10 @@ fun DismissUndoBar(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    modifier = Modifier.padding(start = 10.dp),
-                    text = stringResource(R.string.playlist_dismissed_message),
+                    modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp),
+                    text = message,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall
                         .copy(
                             fontFamily = RoundedSans

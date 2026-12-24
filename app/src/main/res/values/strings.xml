@@ -312,6 +312,19 @@
 
     <!-- YouTube source -->
     <string name="youtube_source_name">YouTube</string>
+    <string name="not_interested">Not interested</string>
+    <string name="not_interested_song">Hide this song</string>
+    <string name="not_interested_hide_artist">Hide %1$s</string>
+    <string name="not_interested_undo_hide">Recommend again</string>
+    <string name="not_interested_notice">Hidden: %1$s</string>
+    <string name="not_interested_artist">Artist</string>
+    <string name="not_interested_remove">Recommend</string>
+    <string name="not_interested_empty">Nothing hidden. Choose Not interested in a song\'s menu to keep it out of radios and mixes.</string>
+    <string name="not_interested_sheet_hint">Kept out of radios, mixes and Quick picks. Search still finds them.</string>
+    <string name="not_interested_settings_subtitle">Songs and artists hidden from recommendations</string>
+    <string name="radio_style_familiar">Familiar</string>
+    <string name="radio_style_balanced">Balanced</string>
+    <string name="radio_style_discover">Discover</string>
     <string name="youtube_from_youtube">From YouTube</string>
     <string name="youtube_quick_picks">Quick picks</string>
     <string name="youtube_trending">Trending on YouTube</string>

@@ -1,5 +1,8 @@
 package com.lostf1sh.pixelplayeross.data.youtube
 
+import kotlinx.coroutines.flow.first
+import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
+import com.lostf1sh.pixelplayeross.data.NotInterestedStore
 import android.content.Context
 import com.lostf1sh.pixelplayeross.data.ListeningHistory
 import com.lostf1sh.pixelplayeross.data.model.Song
@@ -23,6 +26,22 @@ import javax.inject.Singleton
 @Serializable
 private data class SavedRadio(val seedSongId: String, val seedVideoId: String, val queued: List<String>)
 
+/** How many songs at the end of a queue show which radio filled it. */
+private const val RADIO_TAIL = 10
+
+/**
+ * Whether [queue] was filled by the radio of [seedSongId], which has queued [queued], rather than
+ * sharing a few songs with it. A radio always adds to the end, so most of the end must be its own;
+ * the list it was started from can come before. A lone song is only the radio's when it is the seed.
+ */
+internal fun isRadioQueue(seedSongId: String, queued: Set<String>, songId: String, queue: List<String>): Boolean {
+    fun belongs(id: String) = id == seedSongId || id in queued
+    if (!belongs(songId)) return false
+    if (queue.size <= 1) return songId == seedSongId
+    val tail = queue.takeLast(RADIO_TAIL)
+    return tail.count(::belongs) * 2 > tail.size
+}
+
 /**
  * Radio and autoplay. A radio stays with the song it was started from until the user picks
  * something else: it mixes that artist's songs and album, similar artists the user listens to,
@@ -38,6 +57,8 @@ class YouTubeAutoplay @Inject constructor(
     private val innerTube: InnerTubeClient,
     private val songCatalog: YouTubeSongCatalog,
     private val listeningHistory: ListeningHistory,
+    private val notInterested: NotInterestedStore,
+    private val userPreferences: UserPreferencesRepository,
 ) {
     private class Session(
         val seedSongId: String,
@@ -55,11 +76,26 @@ class YouTubeAutoplay @Inject constructor(
     private val mutex = Mutex()
     private var session: Session? = null
 
+    /** Set when the user starts another list; the radio is dropped the next time songs are needed. */
+    @Volatile
+    private var ended = false
+
     /** Song ids queued by recent radios, oldest first, so a new radio suggests something else. */
     private val recentlyQueued = LinkedHashSet<String>()
 
     /** YouTube match for a local song, so a seed isn't searched twice. */
     private val localMatches = HashMap<String, String?>()
+
+    /** Songs the current radio has queued, for telling them from songs the user queued. */
+    @Volatile
+    var queuedIds: Set<String> = emptySet()
+        private set
+
+    /** The user started playing something else, so the queue that follows is not this radio's. */
+    fun endRadio() {
+        ended = true
+        queuedIds = emptySet()
+    }
 
     /**
      * Starts a new radio for [song] and returns the songs to play after it. A song on the device
@@ -67,6 +103,8 @@ class YouTubeAutoplay @Inject constructor(
      */
     suspend fun startRadio(song: Song): List<Song> = guarded {
         mutex.withLock {
+            ended = false
+            session = null
             val radio = newSession(song.id, song.title, song.artist) ?: return@withLock emptyList()
             take(radio, listOf(song.id), FIRST_BATCH_SIZE)
         }
@@ -85,18 +123,35 @@ class YouTubeAutoplay @Inject constructor(
         count: Int = BATCH_SIZE,
     ): List<Song> = guarded {
         mutex.withLock {
-            val radio = session?.takeIf { isQueueOf(it.seedSongId, it.queued, songId, queue) }
-                ?: restoreFor(songId, queue)
+            val wasEnded = ended
+            if (wasEnded) {
+                ended = false
+                session = null
+            }
+            val radio = session?.takeIf { isRadioQueue(it.seedSongId, it.queued, songId, queue) }
+                ?: (if (wasEnded) null else restoreFor(songId, queue))
                 ?: newSession(songId, title, artist)
                 ?: return@withLock emptyList()
             take(radio, queue, count)
         }
     }
 
-    /** Whether the queue was filled by this radio, rather than merely sharing the playing song. */
-    private fun isQueueOf(seedSongId: String, queued: Set<String>, songId: String, queue: List<String>): Boolean {
-        fun belongs(id: String) = id == seedSongId || id in queued
-        return belongs(songId) && queue.count(::belongs) >= minOf(3, queue.size)
+    /**
+     * Songs to play instead of [dropped], songs of the current radio that were still to come; used
+     * when the radio's style changes. [queue] is the queue without them. Empty when there is no
+     * radio or nothing else was found, and then the queue should stay as it is.
+     */
+    suspend fun replaceUpcoming(queue: List<String>, dropped: Set<String>): List<Song> = guarded {
+        mutex.withLock {
+            val radio = session?.takeUnless { ended } ?: return@withLock emptyList()
+            radio.queued -= dropped
+            recentlyQueued -= dropped
+            radio.station.putBack(dropped)
+            take(radio, queue, maxOf(BATCH_SIZE, dropped.size)).ifEmpty {
+                radio.queued += dropped
+                emptyList()
+            }
+        }
     }
 
     private suspend fun restoreFor(songId: String, queue: List<String>): Session? {
@@ -104,7 +159,7 @@ class YouTubeAutoplay @Inject constructor(
         val saved = withContext(Dispatchers.IO) {
             runCatching { json.decodeFromString<SavedRadio>(savedFile.readText()) }.getOrNull()
         } ?: return null
-        if (!isQueueOf(saved.seedSongId, saved.queued.toSet(), songId, queue)) return null
+        if (!isRadioQueue(saved.seedSongId, saved.queued.toSet(), songId, queue)) return null
         return build(saved.seedSongId, saved.seedVideoId, saved.queued)
     }
 
@@ -133,6 +188,7 @@ class YouTubeAutoplay @Inject constructor(
             played = played.await(),
             album = album.await(),
             artistTopSongs = artistPage.await()?.topSongs.orEmpty().officialOnly(),
+            isHidden = { notInterested.hidden.value.hidesKey(it.key, it.artistKeys) },
         )
         station.offer(radioSongs)
         Session(seedSongId, videoId, station, ArrayDeque(fansAlsoLike), page.continuation, LinkedHashSet(queued))
@@ -141,13 +197,14 @@ class YouTubeAutoplay @Inject constructor(
 
     private suspend fun take(radio: Session, queue: List<String>, count: Int): List<Song> {
         val skip = queue.toHashSet().apply { add(radio.seedSongId); addAll(radio.queued) }
-        loadMoreSimilar(radio, skip + recentlyQueued, wanted = count)
-        var picks = radio.station.next(count, skip, recentlyQueued)
+        val style = userPreferences.youTubeRadioStyleFlow.first()
+        loadMoreSimilar(radio, skip + recentlyQueued, wanted = if (style == RadioStyle.DISCOVER) count * 2 else count)
+        var picks = radio.station.next(count, skip, recentlyQueued, style)
         if (picks.size < count / 2) {
             // Nearly everything close to the seed has played: go round again rather than leave the circle.
             radio.station.startOver()
             val justPlayed = queue.takeLast(REPEAT_GAP) + picks.map { it.song.id } + radio.seedSongId
-            picks = picks + radio.station.next(count - picks.size, justPlayed.toHashSet())
+            picks = picks + radio.station.next(count - picks.size, justPlayed.toHashSet(), style = style)
         }
         if (picks.isEmpty()) return emptyList()
         songCatalog.remember(picks.mapNotNull { it.youTube })
@@ -158,6 +215,7 @@ class YouTubeAutoplay @Inject constructor(
             recentlyQueued -= song.id
             recentlyQueued += song.id
         }
+        queuedIds = radio.queued.toSet()
         while (recentlyQueued.size > RECENT_LIMIT) recentlyQueued.remove(recentlyQueued.first())
         save(radio)
         return songs
@@ -203,7 +261,9 @@ class YouTubeAutoplay @Inject constructor(
         return match
     }
 
-    private suspend fun guarded(block: suspend () -> List<Song>): List<Song> = safeOrNull(block).orEmpty()
+    /** Off the main thread: going through the whole listening history would make the app stutter. */
+    private suspend fun guarded(block: suspend () -> List<Song>): List<Song> =
+        withContext(Dispatchers.Default) { safeOrNull(block).orEmpty() }
 
     private suspend fun <T> safeOrNull(block: suspend () -> T): T? = try {
         block()

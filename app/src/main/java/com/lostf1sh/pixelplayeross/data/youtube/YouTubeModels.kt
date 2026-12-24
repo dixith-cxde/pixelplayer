@@ -111,6 +111,8 @@ data class YtSearchResult(
     val songs: List<YtSong> = emptyList(),
     val albums: List<YtAlbum> = emptyList(),
     val artists: List<YtArtist> = emptyList(),
+    /** False when songs, albums or artists could not be loaded. */
+    val isComplete: Boolean = true,
 ) {
     val isEmpty: Boolean get() = songs.isEmpty() && albums.isEmpty() && artists.isEmpty()
 }
@@ -132,6 +134,13 @@ data class YtSearchPage(
 ) {
     val isEmpty: Boolean
         get() = artists.isEmpty() && songs.isEmpty() && focusSongs.isEmpty() && albums.isEmpty() && moreSongs.isEmpty()
+
+    /** The same page without songs whose [songKey] is in [keys]: those already listed from the library. */
+    internal fun without(keys: Set<String>): YtSearchPage {
+        if (keys.isEmpty()) return this
+        fun List<YtSong>.rest() = filter { songKey(it.title, it.artists.firstOrNull()?.name.orEmpty()) !in keys }
+        return copy(songs = songs.rest(), focusSongs = focusSongs.rest(), moreSongs = moreSongs.rest())
+    }
 }
 
 @Immutable

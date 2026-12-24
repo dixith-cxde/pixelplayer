@@ -1,5 +1,8 @@
 package com.lostf1sh.pixelplayeross.data.youtube
 
+import com.lostf1sh.pixelplayeross.data.NotInterestedStore
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import com.lostf1sh.pixelplayeross.data.ListeningHistory
 import com.lostf1sh.pixelplayeross.data.PlayedMix
 import kotlinx.coroutines.CancellationException
@@ -29,6 +32,7 @@ class YouTubeRecommender @Inject constructor(
     private val listenStore: YouTubeListenStore,
     private val interestProfile: YouTubeInterestProfile,
     private val listeningHistory: ListeningHistory,
+    private val notInterested: NotInterestedStore,
 ) {
     private val mutex = Mutex()
     private var cached: YtHomeFeed? = null
@@ -42,20 +46,23 @@ class YouTubeRecommender @Inject constructor(
             System.currentTimeMillis() - cachedAt < CACHE_MS &&
             listens.size - cachedListenCount < REFRESH_AFTER_LISTENS
         if (!force && fresh) return current!!
-        build(listens).also {
+        // Off the main thread: scoring every candidate takes long enough to drop frames.
+        withContext(Dispatchers.Default) { build(listens) }.also {
             cached = it
             cachedAt = System.currentTimeMillis()
             cachedListenCount = listens.size
         }
     }
 
-    private suspend fun build(listens: List<YtListen>): YtHomeFeed = coroutineScope {
+    private suspend fun build(allListens: List<YtListen>): YtHomeFeed = coroutineScope {
+        fun List<YtSong>.wanted() = filterNot(notInterested::hides)
+        val listens = allListens.filterNot { notInterested.hides(it.song) }
         if (listens.isEmpty()) {
             // No plays yet: start from what the user searched for, else YouTube's own home feed.
             val fromSearches = interestProfile.recentQueries.take(3)
                 .map { q -> async { safe { innerTube.search(q).songs.take(7) } } }
-                .awaitAll().flatten().distinctBy { it.videoId }
-            val picks = fromSearches.ifEmpty { safe { innerTube.homeSongs() } }
+                .awaitAll().flatten().distinctBy { it.videoId }.wanted()
+            val picks = fromSearches.ifEmpty { safe { innerTube.homeSongs() } }.wanted()
             return@coroutineScope YtHomeFeed(quickPicks = picks.take(QUICK_PICKS), isColdStart = fromSearches.isEmpty())
         }
         val now = System.currentTimeMillis()
@@ -71,12 +78,12 @@ class YouTubeRecommender @Inject constructor(
             .mapValues { it.value.sum() }
         val seedArtists = artistScores.entries.sortedByDescending { it.value }.take(SEED_ARTISTS).map { it.key }
 
-        val radios = seedSongs.map { seed -> async { seed to safe { innerTube.radio(seed.videoId) }.drop(1) } }.awaitAll()
+        val radios = seedSongs.map { seed -> async { seed to safe { innerTube.radio(seed.videoId) }.drop(1).wanted() } }.awaitAll()
         val artistPages = seedArtists.map { name ->
             async {
                 safeOrNull {
                     val match = innerTube.search(name).artists.firstOrNull() ?: return@safeOrNull null
-                    innerTube.artist(match.browseId)
+                    innerTube.artist(match.browseId).let { it.copy(topSongs = it.topSongs.wanted()) }
                 }
             }
         }.awaitAll().filterNotNull()
@@ -94,13 +101,14 @@ class YouTubeRecommender @Inject constructor(
             }
         }
         // Songs matching the user's searches and favourite artists get a boost.
+        val interest = interestProfile.searchInterest()
         candidates.forEach { (id, song) ->
-            candidateScores[id] = (candidateScores[id] ?: 0.0) + 0.5 * interestProfile.songAffinity(song)
+            candidateScores[id] = (candidateScores[id] ?: 0.0) + 0.5 * interest.song(song)
         }
         val suggested = candidateScores.entries.sortedByDescending { it.value }.mapNotNull { candidates[it.key] }
         val known = PlayedMix.pick(
             entries = safe { listeningHistory.played() }.mapNotNull { played ->
-                val song = played.youTube ?: return@mapNotNull null
+                val song = played.youTube?.takeUnless(notInterested::hides) ?: return@mapNotNull null
                 PlayedMix.Entry(song, song.artists.firstOrNull()?.name.orEmpty(), played.plays, played.lastPlayedAt)
             },
             rotationSize = PICKS_ROTATION,
@@ -132,7 +140,7 @@ class YouTubeRecommender @Inject constructor(
         YtHomeFeed(
             quickPicks = quickPicks,
             shelves = shelves,
-            recent = listens.map { it.song }.distinctBy { it.videoId }.take(SHELF_SIZE),
+            recent = allListens.map { it.song }.distinctBy { it.videoId }.take(SHELF_SIZE),
             isColdStart = false,
         )
     }

@@ -75,4 +75,58 @@ class RadioStationTest {
 
         assertEquals(5, radio.next(20, emptySet()).size)
     }
+
+    private fun styledRadio() = station(
+        played = (1..12).flatMap {
+            listOf(played(song("Known Soul $it", "Daniel Caesar"), 20), played(song("Known Frank $it", "Frank Ocean"), 20))
+        },
+        top = (1..10).map { song("Frank $it", "Frank Ocean") },
+    ).apply { offer(listOf("SZA", "Steve Lacy", "Brent Faiyaz").flatMap { artist -> (1..10).map { song("$artist $it", artist) } }) }
+
+    @Test
+    fun `familiar plays more known songs than balanced, and discover fewer`() {
+        fun known(style: RadioStyle) = styledRadio().next(10, emptySet(), style = style).count { it.song.title.startsWith("Known") }
+
+        assertTrue(known(RadioStyle.FAMILIAR) > known(RadioStyle.BALANCED))
+        assertTrue(known(RadioStyle.DISCOVER) < known(RadioStyle.BALANCED))
+    }
+
+    @Test
+    fun `hidden songs stop playing even when hidden after the radio started`() {
+        var hidden = ""
+        val radio = RadioStation(
+            seed = RadioCandidate.of(seed), similarArtists = setOf("SZA", "Steve Lacy"), played = emptyList(),
+            album = emptyList(), artistTopSongs = emptyList(), isHidden = { hidden in it.artistKeys },
+        )
+        radio.offer(listOf("SZA", "Steve Lacy").flatMap { artist -> (1..10).map { song("$artist $it", artist) } })
+        assertTrue(radio.next(4, emptySet()).any { it.mainArtist == "sza" })
+
+        hidden = "sza"
+
+        assertFalse(radio.next(10, emptySet()).any { it.mainArtist == "sza" })
+    }
+
+    @Test
+    fun `songs put back can play again`() {
+        val radio = station()
+        val first = radio.next(2, emptySet()).map { it.song.id }.toSet()
+        assertTrue(radio.next(2, emptySet()).isEmpty())
+
+        radio.putBack(first)
+
+        assertEquals(first, radio.next(2, emptySet()).map { it.song.id }.toSet())
+    }
+
+    @Test
+    fun `the styles differ even when nothing near the song was ever played`() {
+        fun picks(style: RadioStyle) = station(top = (1..6).map { song("Frank $it", "Frank Ocean") })
+            .apply { offer((1..10).flatMap { rank -> listOf("SZA", "Steve Lacy", "Brent Faiyaz", "Daniel Caesar").map { song("$it $rank", it) } }) }
+            .next(10, emptySet(), style = style)
+        fun byArtist(style: RadioStyle) = picks(style).count { it.mainArtist == "frank ocean" }
+
+        assertTrue(byArtist(RadioStyle.FAMILIAR) > byArtist(RadioStyle.BALANCED))
+        assertTrue(byArtist(RadioStyle.DISCOVER) < byArtist(RadioStyle.BALANCED))
+        val balanced = picks(RadioStyle.BALANCED).map { it.song.title }.toSet()
+        assertTrue(picks(RadioStyle.DISCOVER).filter { it.mainArtist != "frank ocean" }.none { it.song.title in balanced })
+    }
 }

@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.data.preferences
 
+import com.lostf1sh.pixelplayeross.data.youtube.RadioStyle
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
@@ -257,6 +258,7 @@ constructor(
         val MINI_PLAYER_SWIPE_TO_SKIP = booleanPreferencesKey("mini_player_swipe_to_skip")
         val AUTOPLAY_ON_SKIP = booleanPreferencesKey("autoplay_on_skip")
         val YOUTUBE_AUTOPLAY = booleanPreferencesKey("youtube_autoplay")
+        val YOUTUBE_RADIO_STYLE = stringPreferencesKey("youtube_radio_style")
         val PREVIOUS_BUTTON_BEHAVIOR = stringPreferencesKey("previous_button_behavior")
         val SWIPE_TO_QUEUE_ACTION = stringPreferencesKey("swipe_to_queue_action")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
@@ -2105,6 +2107,18 @@ constructor(
         dataStore.data.map { preferences ->
             preferences[PreferencesKeys.YOUTUBE_AUTOPLAY] ?: true
         }.distinctUntilChanged()
+
+    /** How familiar or new the songs of radios and autoplay are. */
+    val youTubeRadioStyleFlow: Flow<RadioStyle> =
+        dataStore.data.map { preferences ->
+            RadioStyle.entries.find { it.name == preferences[PreferencesKeys.YOUTUBE_RADIO_STYLE] } ?: RadioStyle.BALANCED
+        }.distinctUntilChanged()
+
+    suspend fun setYouTubeRadioStyle(style: RadioStyle) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.YOUTUBE_RADIO_STYLE] = style.name
+        }
+    }
 
     suspend fun setYouTubeAutoplay(enabled: Boolean) {
         dataStore.edit { preferences ->

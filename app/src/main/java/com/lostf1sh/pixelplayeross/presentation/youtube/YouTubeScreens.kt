@@ -1,5 +1,7 @@
 package com.lostf1sh.pixelplayeross.presentation.youtube
 
+import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchAlbumCarousel
+import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchAlbumCard
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -55,13 +56,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.lostf1sh.pixelplayeross.R
-import com.lostf1sh.pixelplayeross.data.model.Album
 import com.lostf1sh.pixelplayeross.data.model.Artist
 import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
 import com.lostf1sh.pixelplayeross.data.youtube.YtSearchPage
-import com.lostf1sh.pixelplayeross.presentation.screens.SearchResultAlbumItem
-import com.lostf1sh.pixelplayeross.presentation.screens.SearchResultArtistItem
-import com.lostf1sh.pixelplayeross.presentation.screens.SearchResultSectionHeader
+import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchResultArtistItem
+import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchResultSectionHeader
 import com.lostf1sh.pixelplayeross.data.youtube.YtSong
 import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
@@ -69,9 +68,8 @@ import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 
 private val ListBottomPadding = 160.dp
 
-/** How many artists and albums "All" lists; their own filters list every one. */
+/** How many artists "All" lists; the Artists filter lists every one. */
 private const val ALL_ARTISTS = 3
-private const val ALL_ALBUMS = 5
 
 /** The search filters that include YouTube results. */
 val SearchFilterType.searchesYouTube: Boolean
@@ -114,8 +112,16 @@ fun rememberYouTubeSearch(
     val actions = rememberYtSongActions(emptyList(), "YouTube: $query", playerViewModel, viewModel, navController, playAsRadio = true)
     YtSongOptionsHost(actions, playerViewModel, viewModel)
     val loadFailed = stringResource(R.string.youtube_load_failed)
-    fun play(name: String): (List<YtSong>) -> Unit = { songs ->
-        if (songs.isEmpty()) playerViewModel.sendToast(loadFailed) else playerViewModel.playYouTube(songs, songs.first(), name)
+    fun play(name: String): (List<YtSong>) -> Unit {
+        val requestId = playerViewModel.playRequestId
+        return { songs ->
+            when {
+                // The user played something else while these songs were loading.
+                playerViewModel.playRequestId != requestId -> Unit
+                songs.isEmpty() -> playerViewModel.sendToast(loadFailed)
+                else -> playerViewModel.playYouTube(songs, songs.first(), name)
+            }
+        }
     }
     return YouTubeSearchSlot(
         settled = settledQuery == query.trim(),
@@ -142,25 +148,23 @@ fun LazyListScope.youTubeArtistRows(artists: List<YtArtist>, slot: YouTubeSearch
     }
 }
 
-private fun LazyListScope.youTubeAlbumRows(albums: List<YtAlbum>, slot: YouTubeSearchSlot) {
-    items(albums, key = { "yt_album_${it.browseId}" }, contentType = { "search_album" }) { album ->
-        Box(Modifier.padding(bottom = 12.dp)) {
-            SearchResultAlbumItem(
-                album = remember(album) {
-                    Album(
-                        id = -1L,
+private fun LazyListScope.youTubeAlbums(albums: List<YtAlbum>, slot: YouTubeSearchSlot, query: String) {
+    item(key = "yt_albums_$query", contentType = "search_albums") {
+        SearchAlbumCarousel(
+            albums = remember(albums, slot) {
+                albums.map { album ->
+                    SearchAlbumCard(
+                        key = album.browseId,
                         title = album.title,
-                        artist = album.subtitle,
-                        year = 0,
-                        dateAdded = 0L,
-                        albumArtUriString = album.thumbnail,
-                        songCount = 0,
+                        subtitle = album.subtitle,
+                        artwork = album.thumbnail,
+                        onOpen = { slot.actions.onAlbum(album.browseId) },
+                        onPlay = { slot.onPlayAlbum(album) },
                     )
-                },
-                onOpenClick = { slot.actions.onAlbum(album.browseId) },
-                onPlayClick = { slot.onPlayAlbum(album) },
-            )
-        }
+                }
+            },
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
     }
 }
 
@@ -179,26 +183,28 @@ private fun LazyListScope.searchHeader(key: String, title: Int) {
 }
 
 /**
- * What YouTube found for [filter], under the library's results. "All" and "YouTube" show their
- * artists apart, at the top of the list, with [youTubeArtistRows].
+ * What YouTube found for [filter], under the library's results. [page] is the slot's page without
+ * the songs the library already lists. "All" and "YouTube" show their artists apart, at the top of
+ * the list, with [youTubeArtistRows].
  */
-fun LazyListScope.youTubeSearchItems(slot: YouTubeSearchSlot, filter: SearchFilterType) {
-    val page = slot.state.data
+fun LazyListScope.youTubeSearchItems(slot: YouTubeSearchSlot, page: YtSearchPage?, filter: SearchFilterType, query: String) {
     // Under the YouTube filter everything is from YouTube, so the heading names the songs instead.
-    searchHeader("yt_header", if (filter == SearchFilterType.YOUTUBE) R.string.library_tab_songs else R.string.youtube_from_youtube)
+    fun header() = searchHeader("yt_header", if (filter == SearchFilterType.YOUTUBE) R.string.library_tab_songs else R.string.youtube_from_youtube)
     if (page == null) {
+        header()
         item(key = "yt_status") { YtInlineStatus(slot.state.loading, slot.retry) }
         return
     }
-    val best = if (page.focusArtistFirst) page.focusSongs else page.songs + page.focusSongs
-    val others = if (page.focusArtistFirst) page.songs + page.moreSongs else page.moreSongs
-    val nothingFound = when (filter) {
-        SearchFilterType.ARTISTS -> page.artists.isEmpty()
-        SearchFilterType.ALBUMS -> page.albums.isEmpty()
-        SearchFilterType.SONGS -> best.isEmpty() && others.isEmpty()
-        else -> page.isEmpty
+    fun YtSearchPage.hasResults() = when (filter) {
+        SearchFilterType.ARTISTS -> artists.isNotEmpty()
+        SearchFilterType.ALBUMS -> albums.isNotEmpty()
+        SearchFilterType.SONGS -> songs.isNotEmpty() || focusSongs.isNotEmpty() || moreSongs.isNotEmpty()
+        else -> songs.isNotEmpty() || focusSongs.isNotEmpty() || moreSongs.isNotEmpty() || albums.isNotEmpty()
     }
-    if (nothingFound) {
+    if (!page.hasResults()) {
+        // YouTube only found what the library already lists above.
+        if (slot.state.data?.hasResults() == true) return
+        header()
         item(key = "yt_empty") {
             Text(
                 stringResource(R.string.youtube_no_results),
@@ -208,16 +214,19 @@ fun LazyListScope.youTubeSearchItems(slot: YouTubeSearchSlot, filter: SearchFilt
         }
         return
     }
+    val best = if (page.focusArtistFirst) page.focusSongs else page.songs + page.focusSongs
+    val others = if (page.focusArtistFirst) page.songs + page.moreSongs else page.moreSongs
+    header()
     when (filter) {
         SearchFilterType.ARTISTS -> youTubeArtistRows(page.artists, slot)
-        SearchFilterType.ALBUMS -> youTubeAlbumRows(page.albums, slot)
+        SearchFilterType.ALBUMS -> youTubeAlbums(page.albums, slot, query)
         SearchFilterType.SONGS -> youTubeSongRows("yt_songs", best + others, slot)
         else -> {
             // An artist page that failed to load leaves only the other songs.
             youTubeSongRows("yt_songs", best.ifEmpty { others }, slot)
             if (page.albums.isNotEmpty()) {
                 searchHeader("yt_albums_header", R.string.library_tab_albums)
-                youTubeAlbumRows(page.albums.take(ALL_ALBUMS), slot)
+                youTubeAlbums(page.albums, slot, query)
             }
             if (best.isNotEmpty() && others.isNotEmpty()) {
                 searchHeader("yt_others_header", R.string.library_tab_songs)
@@ -229,14 +238,14 @@ fun LazyListScope.youTubeSearchItems(slot: YouTubeSearchSlot, filter: SearchFilt
 
 @Composable
 private fun YtInlineStatus(loading: Boolean, onRetry: () -> Unit) {
+    if (loading) {
+        SongRowsSkeleton(count = 4)
+        return
+    }
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().padding(24.dp)) {
-        if (loading) {
-            CircularProgressIndicator()
-        } else {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.youtube_load_failed), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.youtube_retry)) }
-            }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.youtube_load_failed), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.youtube_retry)) }
         }
     }
 }
@@ -250,7 +259,11 @@ fun YouTubeHomeSection(
 ) {
     LaunchedEffect(Unit) { viewModel.loadHome() }
     val state by viewModel.home.collectAsStateWithLifecycle()
-    val feed = state.data ?: return
+    val feed = state.data
+    if (feed == null) {
+        if (state.loading) HomeFeedSkeleton()
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         if (feed.quickPicks.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -343,7 +356,7 @@ fun YouTubeArtistScreen(
     val page = state.data
     YtDetailScaffold(title = page?.artist?.name.orEmpty(), onBack = { navController.popBackStack() }) {
         if (page == null) {
-            YtLoadingOrError(state.loading, onRetry = viewModel::reload)
+            YtLoadingOrError(state.loading, onRetry = viewModel::reload, circular = true)
             return@YtDetailScaffold
         }
         val actions = rememberYtSongActions(page.topSongs, page.artist.name, playerViewModel, youTubeViewModel, navController)
@@ -468,15 +481,15 @@ private fun YtDetailScaffold(title: String, onBack: () -> Unit, content: @Compos
 }
 
 @Composable
-private fun YtLoadingOrError(loading: Boolean, onRetry: () -> Unit) {
+private fun YtLoadingOrError(loading: Boolean, onRetry: () -> Unit, circular: Boolean = false) {
+    if (loading) {
+        DetailSkeleton(circular)
+        return
+    }
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(32.dp)) {
-        if (loading) {
-            CircularProgressIndicator()
-        } else {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.youtube_load_failed), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.youtube_retry)) }
-            }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.youtube_load_failed), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.youtube_retry)) }
         }
     }
 }

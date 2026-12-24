@@ -441,9 +441,12 @@ fun EmbeddedQueuePane(
                 onClose = onClose
             )
             val autoplayEnabled by playerViewModel.youTubeAutoplayEnabled.collectAsStateWithLifecycle()
+            val radioStyle by playerViewModel.youTubeRadioStyle.collectAsStateWithLifecycle()
             com.lostf1sh.pixelplayeross.presentation.components.QueueAutoplayRow(
                 enabled = autoplayEnabled,
                 onEnabledChange = playerViewModel::setYouTubeAutoplay,
+                style = radioStyle,
+                onStyleChange = playerViewModel::setYouTubeRadioStyle,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
             )
 

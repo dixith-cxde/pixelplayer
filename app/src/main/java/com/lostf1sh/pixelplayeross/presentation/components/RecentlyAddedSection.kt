@@ -1,5 +1,7 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.BorderStroke
@@ -137,7 +139,9 @@ fun HomeSongCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     isCurrent: Boolean = false,
-    circularArt: Boolean = false
+    circularArt: Boolean = false,
+    /** Drawn over the artwork, such as a play button. */
+    artOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val isCurrentSong = isCurrent
     val cardShape = RoundedCornerShape(18.dp)
@@ -179,15 +183,18 @@ fun HomeSongCard(
         border = border
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
-            SmartImage(
-                model = artModel,
-                contentDescription = stringResource(R.string.cd_album_art_for_title, title),
-                targetSize = HomeRecentlyAddedArtTargetSize,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(HomeRecentlyAddedCardWidth - 16.dp)
-                    .clip(if (circularArt) CircleShape else RoundedCornerShape(12.dp))
-            )
+            Box {
+                SmartImage(
+                    model = artModel,
+                    contentDescription = stringResource(R.string.cd_album_art_for_title, title),
+                    targetSize = HomeRecentlyAddedArtTargetSize,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(HomeRecentlyAddedCardWidth - 16.dp)
+                        .clip(if (circularArt) CircleShape else RoundedCornerShape(12.dp))
+                )
+                artOverlay()
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = title,

@@ -1,10 +1,12 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -25,18 +27,24 @@ fun <T> pressSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.5f, stif
 /**
  * True while the button is held, and for a short moment after a quick tap, so even a fast tap
  * shows the full expand-and-bounce.
+ *
+ * It follows the presses themselves rather than `collectIsPressedAsState`: in a scrolling list a
+ * fast tap reports press and release together, and a "held" state read once per frame misses both.
  */
 @Composable
 fun rememberPressPulse(interaction: InteractionSource): Boolean {
-    val held by interaction.collectIsPressedAsState()
-    var pulse by remember { mutableStateOf(false) }
-    LaunchedEffect(held) {
-        if (held) pulse = true else if (pulse) {
-            delay(PRESS_PULSE_MS)
-            pulse = false
+    var pressed by remember(interaction) { mutableStateOf(false) }
+    LaunchedEffect(interaction) {
+        interaction.interactions.filterIsInstance<PressInteraction>().collectLatest { press ->
+            if (press is PressInteraction.Press) {
+                pressed = true
+            } else {
+                delay(PRESS_PULSE_MS)
+                pressed = false
+            }
         }
     }
-    return held || pulse
+    return pressed
 }
 
 /** Which item of a [PressBounceGroup] is pressed. */

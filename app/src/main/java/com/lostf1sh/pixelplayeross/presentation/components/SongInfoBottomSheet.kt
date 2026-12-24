@@ -2,6 +2,7 @@
 
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import androidx.compose.material.icons.rounded.Block
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -751,6 +752,10 @@ fun SongInfoBottomSheet(
                                             }
                                         }
 
+                                        item {
+                                            NotInterestedActions(song, radioPlayerViewModel, onDismiss)
+                                        }
+
                                         extraActions?.invoke(this)
 
                                         item {
@@ -1399,5 +1404,45 @@ private fun SongInfoSegmentedListItem(
                 )
             }
         )
+    }
+}
+
+/** "Not interested" opens into the choice of this song or its artist; for a hidden song it takes that back. */
+@Composable
+private fun NotInterestedActions(song: Song, playerViewModel: PlayerViewModel, onDismiss: () -> Unit) {
+    val hidden by playerViewModel.hiddenMusic.collectAsStateWithLifecycle()
+    val isHidden = remember(song, hidden) { playerViewModel.isHiddenFromRecommendations(song) }
+    val artist = remember(song) { playerViewModel.mainArtistOf(song) }
+    var choosing by remember(song.id) { mutableStateOf(false) }
+    val buttonModifier = Modifier.fillMaxWidth().heightIn(min = 66.dp)
+    if (choosing) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(
+                modifier = buttonModifier,
+                shape = CircleShape,
+                onClick = { playerViewModel.hideSong(song); onDismiss() },
+            ) { Text(stringResource(R.string.not_interested_song)) }
+            if (artist != null) {
+                FilledTonalButton(
+                    modifier = buttonModifier,
+                    shape = CircleShape,
+                    onClick = { playerViewModel.hideArtist(artist); onDismiss() },
+                ) {
+                    Text(stringResource(R.string.not_interested_hide_artist, artist), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    } else {
+        FilledTonalButton(
+            modifier = buttonModifier,
+            shape = CircleShape,
+            onClick = {
+                if (isHidden) { playerViewModel.recommendAgain(song); onDismiss() } else choosing = true
+            },
+        ) {
+            Icon(Icons.Rounded.Block, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(if (isHidden) R.string.not_interested_undo_hide else R.string.not_interested))
+        }
     }
 }

@@ -34,6 +34,8 @@ fun ConnectedToggleButtonRow(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** Off for labels that need the whole button; the color still shows which one is selected. */
+    showCheck: Boolean = true,
 ) {
     PressBounceGroup {
         Row(
@@ -51,7 +53,7 @@ fun ConnectedToggleButtonRow(
                         .height(48.dp)
                         .pressBounce(interaction, PRESS_GROW_CARD)
                         .semantics { role = Role.RadioButton },
-                    icon = if (selected) {
+                    icon = if (selected && showCheck) {
                         { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
                     } else {
                         null

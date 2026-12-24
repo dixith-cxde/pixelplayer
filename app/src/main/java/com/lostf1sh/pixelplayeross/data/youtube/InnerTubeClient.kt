@@ -1,5 +1,9 @@
 package com.lostf1sh.pixelplayeross.data.youtube
 
+import kotlinx.coroutines.awaitAll
+import timber.log.Timber
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -32,15 +36,49 @@ import javax.inject.Singleton
 @Singleton
 class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient) {
 
+    /**
+     * Songs, albums and artists for [query]. A part that fails twice is left empty, so the others
+     * still show; throws only when nothing could be loaded.
+     */
     suspend fun search(query: String): YtSearchResult = coroutineScope {
-        val songs = async { parseItems(post("search") { put("query", query); put("params", PARAMS_SONGS) }) }
-        val albums = async { parseItems(post("search") { put("query", query); put("params", PARAMS_ALBUMS) }) }
-        val artists = async { parseItems(post("search") { put("query", query); put("params", PARAMS_ARTISTS) }) }
+        val parts = listOf(PARAMS_SONGS, PARAMS_ALBUMS, PARAMS_ARTISTS)
+            .map { params -> async { searchPart(query, params) } }
+            .awaitAll()
+        parts.firstNotNullOfOrNull { it.exceptionOrNull() }
+            ?.let { error -> if (parts.all { it.isFailure }) throw error }
+        val (songs, albums, artists) = parts.map { it.getOrDefault(emptyList()) }
         YtSearchResult(
-            songs = songs.await().filterIsInstance<YtSong>(),
-            albums = albums.await().filterIsInstance<YtAlbum>(),
-            artists = artists.await().filterIsInstance<YtArtist>(),
+            songs = songs.filterIsInstance<YtSong>(),
+            albums = albums.filterIsInstance<YtAlbum>(),
+            artists = artists.filterIsInstance<YtArtist>(),
+            isComplete = parts.all { it.isSuccess },
         )
+    }
+
+    /** What YouTube Music suggests while typing [input], best first. */
+    suspend fun searchSuggestions(input: String): List<String> =
+        post("music/get_search_suggestions") { put("input", input) }
+            .findAll("searchSuggestionRenderer")
+            .map { item -> item["suggestion"].runs().joinToString("") { it.text().orEmpty() }.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+    private suspend fun searchPart(query: String, params: String): Result<List<Any>> {
+        suspend fun load() = parseItems(post("search") { put("query", query); put("params", params) })
+        return try {
+            Result.success(load())
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.e(e, "YouTube search failed, trying once more")
+            delay(SEARCH_RETRY_DELAY_MS)
+            try {
+                Result.success(load())
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.e(e, "YouTube search failed again")
+                Result.failure(e)
+            }
+        }
     }
 
     /** Song results only: one request instead of the three [search] makes. */
@@ -292,6 +330,7 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
         const val CLIENT_VERSION = "1.20261115.14.00"
         const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        const val SEARCH_RETRY_DELAY_MS = 500L
         const val PARAMS_SONGS = "EgWKAQIIAWoMEAMQBBAJEA4QChAF"
         const val PARAMS_ALBUMS = "EgWKAQIYAWoMEAMQBBAJEA4QChAF"
         const val PARAMS_ARTISTS = "EgWKAQIgAWoMEAMQBBAJEA4QChAF"

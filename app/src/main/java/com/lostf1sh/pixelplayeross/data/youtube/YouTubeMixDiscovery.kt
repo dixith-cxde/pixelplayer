@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.data.youtube
 
+import com.lostf1sh.pixelplayeross.data.NotInterestedStore
 import com.lostf1sh.pixelplayeross.data.model.Song
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -19,18 +20,21 @@ import javax.inject.Singleton
 class YouTubeMixDiscovery @Inject constructor(
     private val innerTube: InnerTubeClient,
     private val songCatalog: YouTubeSongCatalog,
+    private val notInterested: NotInterestedStore,
 ) {
     /**
      * About [wanted] official songs similar to songs in [mix], none of them in [exclude] (song
-     * ids), keyed by the id of the song they are similar to. Empty when offline or slow.
+     * ids), keyed by the id of the song they are similar to. Those songs are spread over the first
+     * [seedRange] songs of the mix. Empty when offline or slow.
      */
     suspend fun relatedFor(
         mix: List<Song>,
         exclude: Set<String>,
         wanted: Int,
+        seedRange: Int = mix.size,
     ): Map<String, List<Song>> = withTimeoutOrNull(TIMEOUT_MS) {
         coroutineScope {
-            val seeds = mix.distinctBy { it.artist.trim().lowercase() }.take(SEED_COUNT)
+            val seeds = mix.take(seedRange).distinctBy { it.artist.trim().lowercase() }.spread(SEED_COUNT)
             if (seeds.isEmpty()) return@coroutineScope emptyMap()
             val perSeed = (wanted + seeds.size - 1) / seeds.size
             val radios = seeds.map { song -> async { song to safe { radioOf(song) } } }.awaitAll()
@@ -41,7 +45,7 @@ class YouTubeMixDiscovery @Inject constructor(
             val result = LinkedHashMap<String, List<Song>>()
             for ((seed, radio) in radios) {
                 val picks = radio
-                    .filter { !it.isUserUpload && YouTubeSongUri.mediaId(it.videoId) !in used }
+                    .filter { !it.isUserUpload && !notInterested.hides(it) && YouTubeSongUri.mediaId(it.videoId) !in used }
                     .filter { usedKeys.add(songKey(it.title, it.artists.firstOrNull()?.name.orEmpty())) }
                     .take(perSeed)
                 if (picks.isEmpty()) continue
@@ -76,3 +80,7 @@ class YouTubeMixDiscovery @Inject constructor(
         const val SEED_COUNT = 6
     }
 }
+
+/** [count] items at even distances over the whole list, or all of a shorter list. */
+internal fun <T> List<T>.spread(count: Int): List<T> =
+    if (size <= count) this else List(count) { this[it * size / count] }

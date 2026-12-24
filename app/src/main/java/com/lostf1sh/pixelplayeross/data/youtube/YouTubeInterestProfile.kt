@@ -114,7 +114,10 @@ class YouTubeInterestProfile @Inject constructor(
         return min(searchScore, 3.0) + min(artistScore, 3.0) + min(songScore, 2.0)
     }
 
-    /** How much the user listens to or searches for each result, to order equally good matches. */
+    /**
+     * How much the user listens to or searches for a song, album or artist. Reads the whole history
+     * once, so get it once per list and not once per song.
+     */
     fun searchInterest(): SearchInterest {
         val s = snapshot()
         return object : SearchInterest {
@@ -124,11 +127,6 @@ class YouTubeInterestProfile @Inject constructor(
             override fun artist(artist: YtArtist) = s.affinity(artist.name, listOf(artist.name))
         }
     }
-
-    /** Interest score for one song, used to boost recommendation candidates. */
-    fun songAffinity(song: YtSong): Double = snapshot().affinity(
-        "${song.title} ${song.artistText}", song.artists.map { it.name }, song.videoId
-    )
 
     private fun decay(ageMs: Long, halfLifeDays: Double): Double =
         exp(-ageMs / DAY_MS * (Math.log(2.0) / halfLifeDays))
