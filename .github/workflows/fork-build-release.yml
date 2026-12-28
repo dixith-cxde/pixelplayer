@@ -4,6 +4,7 @@ name: Fork build and release
 # A head commit whose message contains [release] or [release-major] publishes a
 # GitHub Release; [pre-release] publishes a GitHub pre-release (not marked latest).
 # Version rules: .github/scripts/fork-version.sh.
+# Manual dispatch with a version input (x.y.z) publishes that version as a stable release.
 
 on:
   push:
@@ -13,6 +14,11 @@ on:
       - "docs/**"
       - "LICENSE"
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release as x.y.z (e.g. 0.20.0); leave blank to compute from commits"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -37,6 +43,8 @@ jobs:
 
       - name: Work out the version
         id: version
+        env:
+          VERSION_OVERRIDE: ${{ inputs.version }}
         run: |
           bash .github/scripts/fork-version.sh | tee -a "$GITHUB_OUTPUT"
 
