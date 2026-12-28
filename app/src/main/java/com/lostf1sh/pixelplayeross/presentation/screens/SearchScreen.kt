@@ -2,6 +2,9 @@ package com.lostf1sh.pixelplayeross.presentation.screens
 
 import com.lostf1sh.pixelplayeross.data.youtube.songKey
 import com.lostf1sh.pixelplayeross.presentation.youtube.SearchSkeleton
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverFlightBus
+import com.lostf1sh.pixelplayeross.presentation.components.hero.SleeveItem
+import com.lostf1sh.pixelplayeross.presentation.components.hero.SleeveStack
 import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchAlbumCarousel
 import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchAlbumCard
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1391,36 +1394,30 @@ fun SearchResultsList(
                 if (filterType == SearchFilterType.ALBUMS) {
                     // Keyed by the query too, so another search starts at its first album.
                     item(key = "albums_$searchQuery", contentType = "search_albums") {
-                        SearchAlbumCarousel(
-                            albums = itemsForSection.mapNotNull { (it as? SearchResultItem.AlbumItem)?.album }.map { album ->
-                                SearchAlbumCard(
-                                    key = "album_${album.id}",
+                        val albumList = itemsForSection.mapNotNull { (it as? SearchResultItem.AlbumItem)?.album }
+                        SleeveStack(
+                            items = albumList.map { album ->
+                                SleeveItem(
+                                    id = album.id.toString(),
                                     title = album.title,
                                     subtitle = album.artist,
-                                    artwork = album.albumArtUriString,
-                                    onOpen = {
-                                        if (isAlbumSelectionMode) {
-                                            onAlbumSelectionToggle(album)
-                                        } else {
-                                            navController.navigateSafelyReplacing(
-                                                route = Screen.AlbumDetail.createRoute(album.id),
-                                                patternToPop = Screen.AlbumDetail.route
-                                            )
-                                            onItemSelected()
-                                        }
-                                    },
-                                    onPlay = if (isAlbumSelectionMode) null else {
-                                        {
-                                            playerViewModel.playAlbum(album)
-                                            onItemSelected()
-                                        }
-                                    },
-                                    onLongPress = { onAlbumLongPress(album) },
-                                    isSelected = album.id in selectedAlbumIds,
-                                    selectionIndex = getAlbumSelectionIndex(album.id),
+                                    artworkModel = album.albumArtUriString,
                                 )
                             },
-                            modifier = Modifier.padding(bottom = 12.dp)
+                            onOpenAlbum = { sleeve, origin ->
+                                val album = albumList.firstOrNull { it.id.toString() == sleeve.id } ?: return@SleeveStack
+                                if (isAlbumSelectionMode) {
+                                    onAlbumSelectionToggle(album)
+                                } else {
+                                    if (origin != null) HeroCoverFlightBus.state.start(origin)
+                                    navController.navigateSafelyReplacing(
+                                        route = Screen.AlbumDetail.createRoute(album.id),
+                                        patternToPop = Screen.AlbumDetail.route
+                                    )
+                                    onItemSelected()
+                                }
+                            },
+                            modifier = Modifier.padding(bottom = 12.dp),
                         )
                     }
                 } else items(

@@ -1,8 +1,9 @@
 name: Fork build and release
 
 # Every push builds a signed APK (kept as a workflow artifact for 14 days).
-# A head commit whose message contains [release] or [release-major] also publishes a
-# GitHub Release. Version rules: .github/scripts/fork-version.sh.
+# A head commit whose message contains [release] or [release-major] publishes a
+# GitHub Release; [pre-release] publishes a GitHub pre-release (not marked latest).
+# Version rules: .github/scripts/fork-version.sh.
 
 on:
   push:
@@ -111,6 +112,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.name }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
-          gh release create "v$VERSION" out/*.apk --target "$GITHUB_SHA" \
-            --title "PixelPlayer $VERSION" --generate-notes --latest
+          if [[ "$PRERELEASE" == "true" ]]; then
+            gh release create "v$VERSION" out/*.apk --target "$GITHUB_SHA" \
+              --title "PixelPlayer $VERSION (pre-release)" --generate-notes --prerelease
+          else
+            gh release create "v$VERSION" out/*.apk --target "$GITHUB_SHA" \
+              --title "PixelPlayer $VERSION" --generate-notes --latest
+          fi

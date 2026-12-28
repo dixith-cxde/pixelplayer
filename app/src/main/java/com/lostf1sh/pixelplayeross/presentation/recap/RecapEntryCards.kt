@@ -32,9 +32,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -151,14 +159,32 @@ fun RecapHomeCard(
     val container = MaterialTheme.colorScheme.primary
     val content = MaterialTheme.colorScheme.onPrimary
     val motionEnabled = rememberRecapMotionEnabled()
+    val density = LocalDensity.current
+    var cardBounds by remember { mutableStateOf<Rect?>(null) }
+    val cornerPx = with(density) { 28.dp.toPx() }
+    val look = RewindLook.Year
+    val launchWithOrigin = {
+        cardBounds?.let { rect ->
+            RewindOriginBus.state.start(
+                RewindOrigin(
+                    cardRect = rect,
+                    cornerRadiusPx = cornerPx,
+                    look = look,
+                    digitsText = entry.year.toString(),
+                )
+            )
+        }
+        onOpen()
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
+            .onGloballyPositioned { coords -> cardBounds = coords.boundsInWindow() }
             .clip(AbsoluteSmoothCornerShape(28.dp, 60))
             .background(container)
-            .clickable(onClick = onOpen)
+            .clickable(onClick = launchWithOrigin)
     ) {
         RecapBackdropShape(
             shape = MaterialShapes.Cookie12Sided.toShape(),
@@ -180,6 +206,15 @@ fun RecapHomeCard(
                 modifier = Modifier.padding(end = 40.dp)
             )
             Spacer(Modifier.height(6.dp))
+            RewindCoverDigits(
+                digits = entry.year.toString(),
+                look = look,
+                height = 68.dp,
+                inkOverride = content,
+                accentOverride = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth(0.75f),
+            )
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = stringResource(R.string.recap_home_card_title, entry.year),
                 style = MaterialTheme.typography.headlineSmall,
@@ -195,7 +230,7 @@ fun RecapHomeCard(
             )
             Spacer(Modifier.height(16.dp))
             Button(
-                onClick = onOpen,
+                onClick = launchWithOrigin,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer

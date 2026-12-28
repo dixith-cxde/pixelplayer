@@ -100,6 +100,11 @@ import com.lostf1sh.pixelplayeross.presentation.components.RecentlyPlayedSection
 import com.lostf1sh.pixelplayeross.presentation.components.RecentlyPlayedSongOptionsSheet
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.StatsOverviewCard
+import android.graphics.drawable.BitmapDrawable
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.lostf1sh.pixelplayeross.presentation.splash.OpeningKeep
 import com.lostf1sh.pixelplayeross.presentation.components.resolveMainScreenBottomGradientHeight
 import com.lostf1sh.pixelplayeross.presentation.model.collectRecentlyPlayedSongIds
 import com.lostf1sh.pixelplayeross.presentation.model.mapRecentlyPlayedSongs
@@ -174,6 +179,28 @@ fun HomeScreen(
             curatedYourMixSongs.isNotEmpty() -> curatedYourMixSongs
             dailyMixSongs.isNotEmpty() -> dailyMixSongs
             else -> homeMixPreviewSongs
+        }
+    }
+    // Persist up to 8 Home cover thumbnails for the cold-start Cookie9 portal ring (once per session).
+    var coversCachedForSplash by rememberSaveable { mutableStateOf(false) }
+    val splashCoverUris = remember(yourMixSongs) {
+        yourMixSongs.mapNotNull { it.albumArtUriString }.distinct().take(8)
+    }
+    LaunchedEffect(splashCoverUris) {
+        if (coversCachedForSplash || splashCoverUris.size < 3) return@LaunchedEffect
+        val loader = context.imageLoader
+        val bitmaps = splashCoverUris.mapNotNull { uri ->
+            val req = ImageRequest.Builder(context)
+                .data(uri)
+                .size(OpeningKeep.THUMB_PX, OpeningKeep.THUMB_PX)
+                .allowHardware(false)
+                .build()
+            val result = loader.execute(req) as? SuccessResult
+            (result?.drawable as? BitmapDrawable)?.bitmap
+        }
+        if (bitmaps.size >= 3) {
+            OpeningKeep.save(context, bitmaps)
+            coversCachedForSplash = true
         }
     }
     var homePlaceholderRefreshGeneration by rememberSaveable { mutableIntStateOf(0) }

@@ -10,7 +10,10 @@ import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -116,7 +119,7 @@ import timber.log.Timber
 private const val SLIDE_DURATION_MS = 7_000
 
 /** Taps on this share of the width, on the reading-start side, go back a slide. */
-private const val PREVIOUS_TAP_ZONE = 0.3f
+private const val PREVIOUS_TAP_ZONE = 0.33f
 
 /** Space the progress bar and buttons take above the slides, below the status bar. */
 private val ChromeHeight = 72.dp
@@ -319,6 +322,40 @@ private fun RecapStory(
         )
     }
 
+    val launchOrigin = remember { RewindOriginBus.state.active }
+    val originOpen = remember { Animatable(if (launchOrigin != null && motionEnabled) 0f else 1f) }
+    LaunchedEffect(launchOrigin) {
+        if (launchOrigin != null && motionEnabled) {
+            originOpen.animateTo(1f, spring(dampingRatio = 0.95f, stiffness = 96f))
+        } else {
+            originOpen.snapTo(1f)
+        }
+    }
+    val dismissWithOrigin: () -> Unit = {
+        if (launchOrigin != null && motionEnabled) {
+            scope.launch {
+                originOpen.animateTo(0f, spring(dampingRatio = 0.95f, stiffness = 130f))
+                RewindOriginBus.state.clear()
+                onClose()
+            }
+        } else {
+            RewindOriginBus.state.clear()
+            onClose()
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = launchOrigin != null) {
+        dismissWithOrigin()
+    }
+    val chromeAlpha by animateFloatAsState(
+        targetValue = if (isHeld) 0f else 1f,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 260f),
+        label = "RecapChromeHoldFade",
+    )
+
+    RewindRouteClipContainer(
+        origin = launchOrigin,
+        progress = originOpen.value,
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -389,6 +426,7 @@ private fun RecapStory(
                 pageLayers[page] = pageLayer
                 onDispose { if (pageLayers[page] === pageLayer) pageLayers.remove(page) }
             }
+            val slideKind = slides[page].toRewindKind()
             val slideKey = slides[page].key
             CompositionLocalProvider(LocalContentColor provides palette.content) {
                 RecapSlideContent(
@@ -404,11 +442,38 @@ private fun RecapStory(
                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         quizAnswers = HashMap(quizAnswers).apply { put(slideKey, choice) }
                     },
-                    modifier = Modifier.drawWithContent {
-                        pageLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(pageLayer)
-                    }
+                    modifier = Modifier
+                        .drawBehind {
+                            if (motionEnabled) {
+                                drawRewindSlideVisual(
+                                    kind = slideKind,
+                                    elapsedSec = reveal.value * 3.8f,
+                                    primaryColor = palette.content,
+                                    accentColor = slideKind.edgeColors.second,
+                                )
+                            }
+                        }
+                        .drawWithContent {
+                            pageLayer.record { this@drawWithContent.drawContent() }
+                            drawLayer(pageLayer)
+                        }
                 )
+            }
+        }
+
+        // Foreground leading colored edge ribbons sweeping between outgoing and incoming slides.
+        if (motionEnabled) {
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                val offset = pagerState.currentPageOffsetFraction
+                val absOffset = kotlin.math.abs(offset)
+                if (absOffset > 0.01f) {
+                    val targetPage = (if (offset > 0f) pagerState.currentPage + 1 else pagerState.currentPage - 1)
+                        .coerceIn(0, lastIndex)
+                    drawRewindEdgeRibbons(
+                        kind = slides[targetPage].toRewindKind(),
+                        along = absOffset.coerceIn(0f, 1f),
+                    )
+                }
             }
         }
 
@@ -420,7 +485,7 @@ private fun RecapStory(
             showPauseButton = autoAdvance,
             isPaused = isPausedByUser,
             onTogglePause = { isPausedByUser = !isPausedByUser },
-            onClose = onClose,
+            onClose = dismissWithOrigin,
             onShareCard = {
                 val page = pagerState.settledPage
                 val layer = pageLayers[page]
@@ -440,9 +505,30 @@ private fun RecapStory(
                     )
                 }
             },
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .graphicsLayer { alpha = chromeAlpha }
         )
     }
+    }
+}
+
+/** Maps PixelPlayer's real [RecapSlide] types to their corresponding Mornye visual kind. */
+private fun RecapSlide.toRewindKind(): RewindSlideKind = when (this) {
+    is RecapSlide.Intro -> RewindSlideKind.Intro
+    is RecapSlide.Minutes -> RewindSlideKind.Minutes
+    is RecapSlide.Months -> RewindSlideKind.Months
+    is RecapSlide.Clock -> RewindSlideKind.Week
+    is RecapSlide.Quiz -> RewindSlideKind.Discoveries
+    is RecapSlide.Taste -> RewindSlideKind.Artists
+    is RecapSlide.Dedication -> RewindSlideKind.Loyal
+    is RecapSlide.Genres -> RewindSlideKind.FirstSong
+    is RecapSlide.Decade -> RewindSlideKind.Replay
+    is RecapSlide.TopAlbums -> RewindSlideKind.Album
+    is RecapSlide.TopArtists -> RewindSlideKind.TopArtist
+    is RecapSlide.TopSongs -> RewindSlideKind.TopSong
+    is RecapSlide.Persona -> RewindSlideKind.Songs
+    is RecapSlide.Summary -> RewindSlideKind.Closing
 }
 
 /** Progress segments plus pause and close, tinted for whichever slide is showing. */
@@ -474,16 +560,14 @@ private fun RecapChrome(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(start = 16.dp, end = 8.dp, top = 8.dp)
     ) {
-        RecapProgressBar(
+        RewindProgressBars(
             count = slideCount,
-            // The timer follows the settled page, so the bar does too (not mid-swipe pages).
-            currentPage = { pagerState.settledPage },
-            progress = progress,
-            color = { tint },
+            currentIndex = pagerState.settledPage,
+            currentFraction = progress(),
+            color = tint,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(end = 8.dp)
-                .height(4.dp)
                 .semantics { contentDescription = progressDescription }
         )
         Row(

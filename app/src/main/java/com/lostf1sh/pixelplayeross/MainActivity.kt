@@ -145,6 +145,8 @@ import com.lostf1sh.pixelplayeross.presentation.screens.InstalledUpdateDialog
 import com.lostf1sh.pixelplayeross.presentation.screens.SetupScreen
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.MainViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
+import com.lostf1sh.pixelplayeross.presentation.splash.LocalOpeningLandingRegistry
+import com.lostf1sh.pixelplayeross.presentation.splash.OpeningLandingRegistry
 import com.lostf1sh.pixelplayeross.presentation.splash.PixelPlayerSplash
 import com.lostf1sh.pixelplayeross.ui.theme.PixelPlayerTheme
 import com.lostf1sh.pixelplayeross.ui.theme.resolveAppWideNowPlayingColorSchemePair
@@ -409,7 +411,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 var showAnimatedSplash by remember { mutableStateOf(playAnimatedSplash) }
+                val openingRegistry = remember { OpeningLandingRegistry() }
 
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalOpeningLandingRegistry provides openingRegistry
+                ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Surface(
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha },
@@ -468,6 +474,7 @@ class MainActivity : ComponentActivity() {
                             onFinished = { showAnimatedSplash = false }
                         )
                     }
+                }
                 }
             }
         }

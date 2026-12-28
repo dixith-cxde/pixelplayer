@@ -82,6 +82,9 @@ import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.data.offline.CloudOfflineRepository
 import com.lostf1sh.pixelplayeross.data.offline.OfflineDownloadStatus
+import com.lostf1sh.pixelplayeross.presentation.components.songdetails.FactRun
+import com.lostf1sh.pixelplayeross.presentation.components.songdetails.SongFact
+import com.lostf1sh.pixelplayeross.presentation.components.songdetails.SoundPicture
 import com.lostf1sh.pixelplayeross.presentation.components.subcomps.AutoSizingTextToFill
 import com.lostf1sh.pixelplayeross.utils.formatDuration
 import com.lostf1sh.pixelplayeross.utils.shapes.RoundedStarShape
@@ -771,79 +774,46 @@ fun SongInfoBottomSheet(
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         item {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(infoSegmentContainerShape),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                SongInfoSegmentedListItem(
-                                                    headline = stringResource(R.string.song_info_label_duration),
-                                                    supporting = formatDuration(song.duration),
-                                                    icon = Icons.Rounded.Schedule,
-                                                    iconDescription = stringResource(R.string.cd_duration_icon),
-                                                    shape = infoSegmentItemShape,
-                                                )
-
-                                                if (!song.genre.isNullOrEmpty()) {
-                                                    SongInfoSegmentedListItem(
-                                                        headline = stringResource(R.string.song_field_genre),
-                                                        supporting = song.genre,
-                                                        icon = Icons.Rounded.MusicNote,
-                                                        iconDescription = stringResource(R.string.cd_genre_icon),
-                                                        shape = infoSegmentItemShape,
-                                                        onClick = onNavigateToGenre,
+                                            var soundAnalyzed by remember(song.id) { mutableStateOf(false) }
+                                            val sampleRate = audioMeta?.sampleRate?.takeIf { it > 0 } ?: 44_100
+                                            val mime = audioMeta?.mimeType?.lowercase().orEmpty()
+                                            val isLossy = mime.contains("mpeg") || mime.contains("mp3") || mime.contains("mp4") || mime.contains("aac") || mime.contains("opus") || mime.contains("ogg")
+                                            SoundPicture(
+                                                sampleRateHz = sampleRate,
+                                                isLossy = isLossy,
+                                                analyzed = soundAnalyzed,
+                                                onToggleAnalyze = { soundAnalyzed = !soundAnalyzed },
+                                            )
+                                        }
+                                        item {
+                                            val facts = remember(song, audioMetaLabel, songLocationInfo, onNavigateToGenre, onNavigateToAlbum, onNavigateToArtist) {
+                                                buildList {
+                                                    add(SongFact("duration", "Duration", formatDuration(song.duration)))
+                                                    if (!song.genre.isNullOrEmpty()) {
+                                                        add(SongFact("genre", "Genre", song.genre, onClick = onNavigateToGenre))
+                                                    }
+                                                    add(SongFact("album", "Album", song.album, onClick = onNavigateToAlbum))
+                                                    add(
+                                                        SongFact(
+                                                            id = "artist",
+                                                            label = "Artist",
+                                                            value = song.displayArtist,
+                                                            onClick = {
+                                                                if (song.artists.size > 1) {
+                                                                    showArtistPicker = true
+                                                                } else {
+                                                                    onNavigateToArtist()
+                                                                }
+                                                            },
+                                                        )
                                                     )
+                                                    if (!audioMetaLabel.isNullOrEmpty()) {
+                                                        add(SongFact("format", "Audio", audioMetaLabel))
+                                                    }
+                                                    add(SongFact("source", "Source", songLocationInfo.value))
                                                 }
-
-                                                SongInfoSegmentedListItem(
-                                                    headline = stringResource(R.string.song_field_album),
-                                                    supporting = song.album,
-                                                    icon = Icons.Rounded.Album,
-                                                    iconDescription = stringResource(R.string.cd_album_icon),
-                                                    shape = infoSegmentItemShape,
-                                                    onClick = onNavigateToAlbum,
-                                                )
-
-                                                SongInfoSegmentedListItem(
-                                                    headline = stringResource(R.string.song_field_artist),
-                                                    supporting = song.displayArtist,
-                                                    icon = Icons.Rounded.Person,
-                                                    iconDescription = stringResource(R.string.cd_artist_icon),
-                                                    shape = infoSegmentItemShape,
-                                                    onClick = {
-                                                        if (song.artists.size > 1) {
-                                                            showArtistPicker = true
-                                                        } else {
-                                                            onNavigateToArtist()
-                                                        }
-                                                    },
-                                                )
-
-                                                if (!audioMetaLabel.isNullOrEmpty()) {
-                                                    SongInfoSegmentedListItem(
-                                                        headline = stringResource(R.string.song_info_label_song_metadata),
-                                                        supporting = audioMetaLabel,
-                                                        icon = Icons.Rounded.Info,
-                                                        iconDescription = stringResource(R.string.cd_audio_format_icon),
-                                                        shape = infoSegmentItemShape,
-                                                    )
-                                                }
-
-                                                SongInfoSegmentedListItem(
-                                                    headline = stringResource(songLocationInfo.labelRes),
-                                                    supporting = songLocationInfo.value,
-                                                    icon = if (songLocationInfo.isCloud) Icons.Rounded.Cloud else Icons.Rounded.AudioFile,
-                                                    iconDescription = stringResource(
-                                                        if (songLocationInfo.isCloud) {
-                                                            R.string.cd_provider_icon
-                                                        } else {
-                                                            R.string.cd_file_icon
-                                                        }
-                                                    ),
-                                                    shape = infoSegmentItemShape,
-                                                )
                                             }
+                                            FactRun(facts = facts)
                                         }
                                         item {
                                             Spacer(Modifier.height(80.dp))

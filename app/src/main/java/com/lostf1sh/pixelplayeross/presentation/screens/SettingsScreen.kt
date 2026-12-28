@@ -96,6 +96,15 @@ import com.lostf1sh.pixelplayeross.presentation.model.SettingsCategory
 import com.lostf1sh.pixelplayeross.presentation.settings.search.SettingsFuzzySearchEngine
 import com.lostf1sh.pixelplayeross.presentation.settings.search.SettingsRegistry
 import com.lostf1sh.pixelplayeross.presentation.settings.search.SettingsSearchResultsContent
+import com.lostf1sh.pixelplayeross.presentation.motion.elasticScrollBounce
+import com.lostf1sh.pixelplayeross.presentation.motion.rememberElasticOverscrollState
+import com.lostf1sh.pixelplayeross.presentation.motion.rememberGlideBounceFlingBehavior
+import com.lostf1sh.pixelplayeross.presentation.motion.scrollEdgeFade
+import com.lostf1sh.pixelplayeross.presentation.settings.places.PictureState
+import com.lostf1sh.pixelplayeross.presentation.settings.places.PlaceBentoGrid
+import com.lostf1sh.pixelplayeross.presentation.settings.places.SettingsPlace
+import com.lostf1sh.pixelplayeross.presentation.settings.places.SettingsPlaceSheet
+import com.lostf1sh.pixelplayeross.presentation.settings.places.rememberPlaceMotion
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.SettingsViewModel
 import kotlin.math.roundToInt
@@ -103,6 +112,7 @@ import kotlinx.coroutines.launch
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
+import com.lostf1sh.pixelplayeross.data.preferences.AppThemeMode
 import com.lostf1sh.pixelplayeross.data.preferences.LaunchTab
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -214,6 +224,43 @@ fun SettingsScreen(
     }
     val searchQuery = searchFieldValue.text
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var activePlace by remember { mutableStateOf<SettingsPlace?>(null) }
+    var activePlaceOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val placeMotion = rememberPlaceMotion()
+    val placeOpenAnim = remember { Animatable(0f) }
+    val isDark = isSystemInDarkTheme()
+    val pictureState = remember(uiState, isDark) {
+        val activeTabIndex = when (uiState.launchTab) {
+            LaunchTab.LIBRARY -> 1
+            LaunchTab.SEARCH -> 2
+            else -> 0
+        }
+        val effectiveDark = when (uiState.appThemeMode) {
+            AppThemeMode.DARK -> true
+            AppThemeMode.LIGHT -> false
+            else -> isDark
+        }
+        PictureState(
+            isDark = effectiveDark,
+            isSystemTheme = uiState.appThemeMode == AppThemeMode.FOLLOW_SYSTEM,
+            haptics = uiState.hapticsEnabled,
+            headphonesResume = uiState.resumeOnHeadsetReconnect,
+            mixSeconds = if (uiState.isCrossfadeEnabled) (uiState.crossfadeDuration / 4000f).coerceIn(0f, 1f) else 0f,
+            lyricsScale = (uiState.lyricsFontSizeSp / 22f).coerceIn(0.8f, 1.35f),
+            activeTab = activeTabIndex,
+            versionLabel = com.lostf1sh.pixelplayeross.BuildConfig.VERSION_NAME,
+        )
+    }
+    val elasticOverscroll = rememberElasticOverscrollState()
+    val glideBounceFling = rememberGlideBounceFlingBehavior()
+
+    BackHandler(enabled = activePlace != null) {
+        coroutineScope.launch {
+            placeOpenAnim.animateTo(0f, spring(dampingRatio = 1f, stiffness = 210f))
+            activePlace = null
+            activePlaceOrigin = null
+        }
+    }
 
     val searchFocusRequester = remember { FocusRequester() }
     LaunchedEffect(isSearchActive) {
@@ -251,14 +298,16 @@ fun SettingsScreen(
         val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
         LazyColumn(
                 state = lazyListState,
+                flingBehavior = glideBounceFling,
                 contentPadding = PaddingValues(
                     top = currentTopBarHeightDp + 8.dp,
-                    start = 16.dp,
-                    end = 16.dp,
-                    bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
+                    bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize()
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEdgeFade(lazyListState, fadeColor = MaterialTheme.colorScheme.surface)
+                    .elasticScrollBounce(elasticOverscroll, clampTop = true)
         ) {
             // Persistent docked search bar
             item {
@@ -268,6 +317,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                         .height(56.dp)
                 ) {
                     Row(
@@ -290,40 +340,54 @@ fun SettingsScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
             }
 
+            // Illustrated bento grid with live custom-painted miniature scenes
             item {
-                val colorScheme = MaterialTheme.colorScheme
-                ExpressiveSettingsGroup {
-                    mainSettingsEntries.forEachIndexed { index, entry ->
-                        val shape = settingsGroupItemShape(index, mainSettingsEntries.size)
-                        val colors = colorScheme.settingsIconColors(entry.iconTone)
-
-                        when (entry) {
-                            is MainSettingsEntry.Category -> ExpressiveCategoryItem(
-                                category = entry.category,
-                                customColors = colors,
-                                onClick = { navController.navigateSafely(entry.route) },
-                                shape = shape
-                            )
-                            is MainSettingsEntry.Destination -> ExpressiveNavigationItem(
-                                title = stringResource(entry.titleRes),
-                                subtitle = stringResource(entry.subtitleRes),
-                                icon = entry.icon,
-                                colors = colors,
-                                onClick = { navController.navigateSafely(entry.route) },
-                                shape = shape
-                            )
+                PlaceBentoGrid(
+                    motion = placeMotion,
+                    pictureState = pictureState,
+                    openProgress = placeOpenAnim.value,
+                    openingPlace = activePlace,
+                    onOpenPlace = { place, rect ->
+                        activePlace = place
+                        activePlaceOrigin = rect
+                        placeMotion.wake()
+                        coroutineScope.launch {
+                            placeOpenAnim.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 150f))
                         }
-                        if (index < mainSettingsEntries.lastIndex) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(32.dp))
+                    },
+                    onToggleDayNight = {
+                        placeMotion.wake()
+                        val nextMode = if (pictureState.isDark) AppThemeMode.LIGHT else AppThemeMode.DARK
+                        settingsViewModel.setAppThemeMode(nextMode)
+                    },
+                )
+                Spacer(modifier = Modifier.height(24.dp))
             }
+        }
+        // Open illustrated category sheet grown from tapped bento tile
+        activePlace?.let { opened ->
+            SettingsPlaceSheet(
+                place = opened,
+                motion = placeMotion,
+                pictureState = pictureState,
+                originRect = activePlaceOrigin,
+                onDismiss = {
+                    coroutineScope.launch {
+                        placeOpenAnim.animateTo(0f, spring(dampingRatio = 1f, stiffness = 210f))
+                        activePlace = null
+                        activePlaceOrigin = null
+                    }
+                },
+                onOpenFullSettings = { route ->
+                    activePlace = null
+                    activePlaceOrigin = null
+                    coroutineScope.launch { placeOpenAnim.snapTo(0f) }
+                    navController.navigateSafely(route)
+                },
+                modifier = Modifier.zIndex(90f),
+            )
         }
         CollapsibleCommonTopBar(
                 title = stringResource(R.string.settings_top_bar_title),

@@ -4,6 +4,17 @@ package com.lostf1sh.pixelplayeross.presentation.screens
 
 import com.lostf1sh.pixelplayeross.ui.theme.withInterfaceFont
 
+import com.lostf1sh.pixelplayeross.presentation.components.hero.DownloadStateSwitcher
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroArtworkMetrics
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroArtworkOutlineShape
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverFlightBus
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverFlightOverlay
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroMainButton
+import com.lostf1sh.pixelplayeross.presentation.components.hero.LocalHeroCoverFlight
+import com.lostf1sh.pixelplayeross.presentation.motion.elasticScrollBounce
+import com.lostf1sh.pixelplayeross.presentation.motion.rememberElasticOverscrollState
+import com.lostf1sh.pixelplayeross.presentation.motion.rememberGlideBounceFlingBehavior
+import com.lostf1sh.pixelplayeross.presentation.motion.scrollEdgeFade
 import com.lostf1sh.pixelplayeross.presentation.components.rememberSwipeToQueue
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafelyReplacing
@@ -452,6 +463,12 @@ fun AlbumDetailScreen(
                         else viewModel.downloadAlbum(cloudSongs)
                     }
 
+                    val albumOverscroll = rememberElasticOverscrollState()
+                    val albumFling = rememberGlideBounceFlingBehavior()
+                    val flightState = LocalHeroCoverFlight.current ?: HeroCoverFlightBus.state
+                    val activeFlightOrigin = flightState.activeOrigin?.takeIf { it.key == album.id.toString() }
+                    val pullDownPx = albumOverscroll.offsetPx.coerceAtLeast(0f)
+
                     // Artwork + gradient sit behind the list so the hero can ride up over the
                     // lower part of the image; only the bar (back button, collapsed title,
                     // download action) is drawn above the list.
@@ -459,6 +476,7 @@ fun AlbumDetailScreen(
                         AlbumHeaderBackdrop(
                             album = album,
                             collapseFraction = collapseFraction,
+                            pullPx = pullDownPx,
                             headerHeight = currentTopBarHeightDp,
                             headerImageRequestSize = headerImageRequestSize,
                             onHeaderArtworkState = { state ->
@@ -471,8 +489,12 @@ fun AlbumDetailScreen(
 
                     LazyColumn(
                         state = lazyListState,
+                        flingBehavior = albumFling,
                         modifier = Modifier
                             .fillMaxSize()
+                            .clipToBounds()
+                            .scrollEdgeFade(lazyListState, fadeColor = MaterialTheme.colorScheme.surface, fadeHeight = 72.dp)
+                            .elasticScrollBounce(albumOverscroll, clampTop = false)
                             .offset { IntOffset(0, listOffsetPx()) },
                         contentPadding = PaddingValues(
                             top = listTopPadding,
@@ -606,6 +628,22 @@ fun AlbumDetailScreen(
                         metaLine = heroMetaLine,
                         chip = heroChip
                     )
+
+                    activeFlightOrigin?.let { origin ->
+                        val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+                        val targetHeaderHeightPx = with(density) { currentTopBarHeightDp.toPx() }
+                        val backCenter = Offset(
+                            x = with(density) { 36.dp.toPx() },
+                            y = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 32.dp).toPx() },
+                        )
+                        HeroCoverFlightOverlay(
+                            origin = origin,
+                            targetRect = androidx.compose.ui.geometry.Rect(0f, 0f, screenWidthPx, targetHeaderHeightPx),
+                            targetCorner = 0.dp,
+                            backButtonCenter = backCenter,
+                            onArrived = { flightState.clear(origin.key) },
+                        )
+                    }
                 }
 
                 if (showAlbumPlaylistSheet && immutableSongs.isNotEmpty()) {
@@ -725,11 +763,15 @@ fun AlbumDetailScreen(
 private fun AlbumHeaderBackdrop(
     album: Album,
     collapseFraction: Float,
+    pullPx: Float = 0f,
     headerHeight: Dp,
     headerImageRequestSize: Size,
     onHeaderArtworkState: ((AsyncImagePainter.State) -> Unit)? = null,
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surface
+    val density = LocalDensity.current
+    val baseHeightPx = with(density) { headerHeight.toPx() }.coerceAtLeast(1f)
+    val extendScale = (HeroArtworkMetrics.extendedSide(baseHeightPx, pullPx) / baseHeightPx).coerceIn(1f, 1.35f)
     val expandedContentAlpha = 1f - (collapseFraction * 2f).coerceIn(0f, 1f)
     val headerOverlayBrush = remember(surfaceColor, expandedContentAlpha) {
         Brush.verticalGradient(
@@ -742,11 +784,25 @@ private fun AlbumHeaderBackdrop(
         )
     }
     if (expandedContentAlpha <= 0.01f) return
+    val meltCornerPx = with(density) { (28.dp * collapseFraction).toPx() }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(headerHeight)
+            .height(headerHeight + with(density) { pullPx.toDp() })
             .clipToBounds()
+            .graphicsLayer {
+                scaleX = extendScale
+                scaleY = extendScale
+                clip = collapseFraction > 0.02f
+                shape = HeroArtworkOutlineShape(
+                    topCornerPx = 0f,
+                    bottomCornerPx = meltCornerPx,
+                    along = collapseFraction,
+                    pullPx = pullPx,
+                    biteCenter = Offset.Zero,
+                    biteRadiusPx = 0f,
+                )
+            }
     ) {
         SmartImage(
             model = album.albumArtUriString,
@@ -849,17 +905,26 @@ private fun SharedAlbumTopBarProbe(
             actions = {
                 if (showDownloadAction) {
                     Box(modifier = Modifier.padding(end = 12.dp, top = 4.dp)) {
-                        FilledIconButton(
-                            onClick = onDownloadClick,
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            )
-                        ) {
-                            Icon(
-                                imageVector = if (allDownloaded) Icons.Rounded.CloudDone else Icons.Rounded.CloudDownload,
+                        DownloadStateSwitcher(state = allDownloaded) { downloaded ->
+                            HeroMainButton(
+                                icon = if (downloaded) Icons.Rounded.CloudDone else Icons.Rounded.CloudDownload,
                                 contentDescription = stringResource(
-                                    if (allDownloaded) R.string.cloud_album_remove_downloads else R.string.cloud_album_download
-                                )
+                                    if (downloaded) R.string.cloud_album_remove_downloads else R.string.cloud_album_download
+                                ),
+                                onClick = onDownloadClick,
+                                size = 44.dp,
+                                playing = downloaded,
+                                scrollRollRad = collapseFraction * 1.4f,
+                                containerColor = if (downloaded) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                                contentColor = if (downloaded) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
                             )
                         }
                     }
