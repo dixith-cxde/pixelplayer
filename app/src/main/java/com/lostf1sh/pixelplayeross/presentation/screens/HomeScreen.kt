@@ -100,11 +100,10 @@ import com.lostf1sh.pixelplayeross.presentation.components.RecentlyPlayedSection
 import com.lostf1sh.pixelplayeross.presentation.components.RecentlyPlayedSongOptionsSheet
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.StatsOverviewCard
-import android.graphics.drawable.BitmapDrawable
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import com.lostf1sh.pixelplayeross.presentation.splash.LocalOpeningLanding
 import com.lostf1sh.pixelplayeross.presentation.splash.OpeningKeep
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 import com.lostf1sh.pixelplayeross.presentation.components.resolveMainScreenBottomGradientHeight
 import com.lostf1sh.pixelplayeross.presentation.model.collectRecentlyPlayedSongIds
 import com.lostf1sh.pixelplayeross.presentation.model.mapRecentlyPlayedSongs
@@ -181,27 +180,17 @@ fun HomeScreen(
             else -> homeMixPreviewSongs
         }
     }
-    // Persist up to 8 Home cover thumbnails for the cold-start Cookie9 portal ring (once per session).
-    var coversCachedForSplash by rememberSaveable { mutableStateOf(false) }
-    val splashCoverUris = remember(yourMixSongs) {
-        yourMixSongs.mapNotNull { it.albumArtUriString }.distinct().take(8)
-    }
-    LaunchedEffect(splashCoverUris) {
-        if (coversCachedForSplash || splashCoverUris.size < 3) return@LaunchedEffect
-        val loader = context.imageLoader
-        val bitmaps = splashCoverUris.mapNotNull { uri ->
-            val req = ImageRequest.Builder(context)
-                .data(uri)
-                .size(OpeningKeep.THUMB_PX, OpeningKeep.THUMB_PX)
-                .allowHardware(false)
-                .build()
-            val result = loader.execute(req) as? SuccessResult
-            (result?.drawable as? BitmapDrawable)?.bitmap
-        }
-        if (bitmaps.size >= 3) {
-            OpeningKeep.save(context, bitmaps)
-            coversCachedForSplash = true
-        }
+    // The opening lands its covers in the collage below, and circles them again next launch.
+    val openingLanding = LocalOpeningLanding.current
+    LaunchedEffect(openingLanding) {
+        openingLanding ?: return@LaunchedEffect
+        openingLanding.homeShown = true
+        snapshotFlow { openingLanding.slots.toSortedMap().values.mapNotNull { it.artwork } }
+            .collectLatest { artworks ->
+                if (artworks.isEmpty()) return@collectLatest
+                delay(2_000L)
+                OpeningKeep.keep(context, artworks)
+            }
     }
     var homePlaceholderRefreshGeneration by rememberSaveable { mutableIntStateOf(0) }
     var hasHomeLoadingMinimumElapsed by rememberSaveable(homePlaceholderRefreshGeneration) {

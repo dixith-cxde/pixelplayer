@@ -1,13 +1,13 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,7 +36,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,6 +143,8 @@ fun HomeSongCard(
     onLongClick: (() -> Unit)? = null,
     isCurrent: Boolean = false,
     circularArt: Boolean = false,
+    /** Told where the artwork is in the window, for a page that flies it from there. */
+    onArtPlaced: ((Rect) -> Unit)? = null,
     /** Drawn over the artwork, such as a play button. */
     artOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
@@ -191,6 +196,7 @@ fun HomeSongCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(HomeRecentlyAddedCardWidth - 16.dp)
+                        .then(if (onArtPlaced == null) Modifier else Modifier.onGloballyPositioned { onArtPlaced(it.boundsInWindow()) })
                         .clip(if (circularArt) CircleShape else RoundedCornerShape(12.dp))
                 )
                 artOverlay()

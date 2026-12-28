@@ -99,9 +99,12 @@ internal data class RecapSummaryActions(
 )
 
 /**
- * One page of the story.
+ * One page of the story laid out as a scrollable column. The quiz, the listener type and the
+ * closing card always look like this; the others only where the drawn scenes in RewindScenes.kt
+ * have no room (landscape, large fonts).
  *
  * @param reveal the page's entrance progress from 0 to 1; only read in draw phases.
+ * @param seconds how long the page has been showing; only read in draw phases.
  * @param isActive whether the page is settled on screen with motion allowed, which gates its
  *   looping decorations.
  * @param scrollState the page's vertical scroll, for pages that do not fit; hoisted so the story
@@ -118,7 +121,8 @@ internal fun RecapSlideContent(
     summaryActions: RecapSummaryActions,
     modifier: Modifier = Modifier,
     quizAnswer: Int? = null,
-    onQuizAnswer: (Int) -> Unit = {}
+    onQuizAnswer: (Int) -> Unit = {},
+    seconds: () -> Float
 ) {
     // Decorations bleed off the slide's edges; keep them out of the neighbouring pages.
     Box(modifier = modifier.fillMaxSize().clipToBounds()) {
@@ -133,7 +137,7 @@ internal fun RecapSlideContent(
             is RecapSlide.TopAlbums -> AlbumsSlide(slide, palette, reveal, contentPadding, scrollState)
             is RecapSlide.TopArtists -> ArtistsSlide(slide, palette, reveal, isActive, contentPadding, scrollState)
             is RecapSlide.TopSongs -> SongsSlide(slide, palette, reveal, isActive, contentPadding, scrollState)
-            is RecapSlide.Summary -> RecapSummarySlide(slide, palette, reveal, contentPadding, scrollState, summaryActions)
+            is RecapSlide.Summary -> RecapSummarySlide(slide, palette, reveal, contentPadding, scrollState, summaryActions, seconds)
             is RecapSlide.Quiz -> RecapQuizSlide(
                 slide, palette, reveal, isActive, contentPadding, scrollState, quizAnswer, onQuizAnswer
             )
@@ -632,7 +636,7 @@ internal val ListeningPersonality.titleRes: Int
         ListeningPersonality.NIGHT_OWL -> R.string.recap_personality_night_owl
     }
 
-private val ListeningPersonality.descriptionRes: Int
+internal val ListeningPersonality.descriptionRes: Int
     get() = when (this) {
         ListeningPersonality.EARLY_BIRD -> R.string.recap_personality_early_bird_desc
         ListeningPersonality.DAYTIME -> R.string.recap_personality_daytime_desc

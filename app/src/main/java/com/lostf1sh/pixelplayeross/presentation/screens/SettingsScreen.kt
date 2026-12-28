@@ -1,8 +1,7 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
-import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
-
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -12,6 +11,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -30,27 +33,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -58,19 +52,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,6 +70,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -85,35 +78,33 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.util.UnstableApi
+import androidx.navigation.NavController
 import com.lostf1sh.pixelplayeross.R
+import com.lostf1sh.pixelplayeross.data.preferences.AppThemeMode
+import com.lostf1sh.pixelplayeross.data.preferences.LaunchTab
 import com.lostf1sh.pixelplayeross.presentation.components.CollapsibleCommonTopBar
-import com.lostf1sh.pixelplayeross.presentation.components.ExpressiveTopBarContent
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
 import com.lostf1sh.pixelplayeross.presentation.model.SettingsCategory
-import com.lostf1sh.pixelplayeross.presentation.settings.search.SettingsFuzzySearchEngine
-import com.lostf1sh.pixelplayeross.presentation.settings.search.SettingsRegistry
-import com.lostf1sh.pixelplayeross.presentation.settings.search.SettingsSearchResultsContent
 import com.lostf1sh.pixelplayeross.presentation.motion.elasticScrollBounce
 import com.lostf1sh.pixelplayeross.presentation.motion.rememberElasticOverscrollState
 import com.lostf1sh.pixelplayeross.presentation.motion.rememberGlideBounceFlingBehavior
 import com.lostf1sh.pixelplayeross.presentation.motion.scrollEdgeFade
+import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.settings.places.PictureState
 import com.lostf1sh.pixelplayeross.presentation.settings.places.PlaceBentoGrid
-import com.lostf1sh.pixelplayeross.presentation.settings.places.SettingsPlace
-import com.lostf1sh.pixelplayeross.presentation.settings.places.SettingsPlaceSheet
 import com.lostf1sh.pixelplayeross.presentation.settings.places.rememberPlaceMotion
+import com.lostf1sh.pixelplayeross.presentation.settings.search.SettingsFuzzySearchEngine
+import com.lostf1sh.pixelplayeross.presentation.settings.search.SettingsRegistry
+import com.lostf1sh.pixelplayeross.presentation.settings.search.SettingsSearchResultsContent
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.SettingsViewModel
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.media3.common.util.UnstableApi
-import androidx.navigation.NavController
-import com.lostf1sh.pixelplayeross.data.preferences.AppThemeMode
-import com.lostf1sh.pixelplayeross.data.preferences.LaunchTab
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -224,10 +215,9 @@ fun SettingsScreen(
     }
     val searchQuery = searchFieldValue.text
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
-    var activePlace by remember { mutableStateOf<SettingsPlace?>(null) }
-    var activePlaceOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val placeMotion = rememberPlaceMotion()
-    val placeOpenAnim = remember { Animatable(0f) }
+    // Touching the page sets the pictures moving again.
+    LaunchedEffect(lazyListState.isScrollInProgress) { placeMotion.wake() }
     val isDark = isSystemInDarkTheme()
     val pictureState = remember(uiState, isDark) {
         val activeTabIndex = when (uiState.launchTab) {
@@ -253,14 +243,6 @@ fun SettingsScreen(
     }
     val elasticOverscroll = rememberElasticOverscrollState()
     val glideBounceFling = rememberGlideBounceFlingBehavior()
-
-    BackHandler(enabled = activePlace != null) {
-        coroutineScope.launch {
-            placeOpenAnim.animateTo(0f, spring(dampingRatio = 1f, stiffness = 210f))
-            activePlace = null
-            activePlaceOrigin = null
-        }
-    }
 
     val searchFocusRequester = remember { FocusRequester() }
     LaunchedEffect(isSearchActive) {
@@ -307,7 +289,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .scrollEdgeFade(lazyListState, fadeColor = MaterialTheme.colorScheme.surface)
-                    .elasticScrollBounce(elasticOverscroll, clampTop = true)
+                    .elasticScrollBounce(elasticOverscroll)
         ) {
             // Persistent docked search bar
             item {
@@ -347,16 +329,7 @@ fun SettingsScreen(
                 PlaceBentoGrid(
                     motion = placeMotion,
                     pictureState = pictureState,
-                    openProgress = placeOpenAnim.value,
-                    openingPlace = activePlace,
-                    onOpenPlace = { place, rect ->
-                        activePlace = place
-                        activePlaceOrigin = rect
-                        placeMotion.wake()
-                        coroutineScope.launch {
-                            placeOpenAnim.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 150f))
-                        }
-                    },
+                    onOpenPlace = { place -> navController.navigateSafely(place.route) },
                     onToggleDayNight = {
                         placeMotion.wake()
                         val nextMode = if (pictureState.isDark) AppThemeMode.LIGHT else AppThemeMode.DARK
@@ -365,29 +338,6 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(24.dp))
             }
-        }
-        // Open illustrated category sheet grown from tapped bento tile
-        activePlace?.let { opened ->
-            SettingsPlaceSheet(
-                place = opened,
-                motion = placeMotion,
-                pictureState = pictureState,
-                originRect = activePlaceOrigin,
-                onDismiss = {
-                    coroutineScope.launch {
-                        placeOpenAnim.animateTo(0f, spring(dampingRatio = 1f, stiffness = 210f))
-                        activePlace = null
-                        activePlaceOrigin = null
-                    }
-                },
-                onOpenFullSettings = { route ->
-                    activePlace = null
-                    activePlaceOrigin = null
-                    coroutineScope.launch { placeOpenAnim.snapTo(0f) }
-                    navController.navigateSafely(route)
-                },
-                modifier = Modifier.zIndex(90f),
-            )
         }
         CollapsibleCommonTopBar(
                 title = stringResource(R.string.settings_top_bar_title),

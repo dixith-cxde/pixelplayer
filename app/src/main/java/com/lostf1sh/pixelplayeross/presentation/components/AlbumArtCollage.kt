@@ -16,16 +16,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import coil.request.ImageRequest
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.data.preferences.CollagePattern
+import com.lostf1sh.pixelplayeross.presentation.splash.LocalOpeningLanding
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +104,7 @@ fun AlbumArtCollage(
                                     .size(cfg.width, cfg.height)
                                     .align(cfg.align)
                                     .offset(cfg.offsetX, cfg.offsetY)
+                                    .openingSlot(idx, cfg, song.albumArtUriString)
                                     .graphicsLayer { rotationZ = cfg.rot }
                                     .combinedClickable(
                                         interactionSource = remember { MutableInteractionSource() },
@@ -124,6 +130,7 @@ fun AlbumArtCollage(
                                     .size(cfg.width, cfg.height)
                                     .align(cfg.align)
                                     .offset(cfg.offsetX, cfg.offsetY)
+                                    .openingSlot(j + 3, cfg, song.albumArtUriString)
                                     .graphicsLayer { rotationZ = cfg.rot }
                                     .combinedClickable(
                                         interactionSource = remember { MutableInteractionSource() },
@@ -151,4 +158,28 @@ fun AlbumArtCollage(
             }
         }
     }
+}
+
+/**
+ * Tells the opening where this cover rests, and leaves its place empty until the opening has
+ * landed it there.
+ */
+@Composable
+private fun Modifier.openingSlot(index: Int, config: Config, artwork: String?): Modifier {
+    val landing = LocalOpeningLanding.current ?: return this
+    val density = LocalDensity.current
+    return this
+        .onGloballyPositioned { coordinates ->
+            val size = coordinates.size.toSize()
+            landing.report(
+                index = index,
+                center = coordinates.localToRoot(size.center),
+                size = size,
+                rotation = config.rot,
+                shape = config.shape,
+                artwork = artwork,
+                density = density,
+            )
+        }
+        .graphicsLayer { alpha = if (landing.holdsCovers) 0f else 1f }
 }

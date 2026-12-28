@@ -2,6 +2,7 @@ package com.lostf1sh.pixelplayeross.presentation.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -15,12 +16,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
@@ -31,8 +35,9 @@ import com.lostf1sh.pixelplayeross.data.model.PlaylistShapeType
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.utils.resolvePlaylistCoverContentColor
 import com.lostf1sh.pixelplayeross.utils.shapes.RoundedStarShape
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 @Composable
 fun PlaylistCover(
@@ -128,5 +133,36 @@ private fun getIconByName(name: String?): ImageVector? {
         "Piano" -> Icons.Rounded.Piano
         "Queue" -> Icons.AutoMirrored.Rounded.QueueMusic
         else -> Icons.Rounded.MusicNote
+    }
+}
+
+/**
+ * The playlist's picture for the top of its page: its own image if it has one, otherwise the icon
+ * it was given, on the shape it was given, over its colour. A playlist with neither shows the
+ * default icon in the page's own colours.
+ */
+@Composable
+fun PlaylistHeroArt(playlist: Playlist, modifier: Modifier = Modifier) {
+    if (playlist.coverImageUri != null) {
+        AsyncImage(
+            model = playlist.coverImageUri,
+            contentDescription = null,
+            modifier = modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+        return
+    }
+    val scheme = MaterialTheme.colorScheme
+    val tile = playlist.coverColorArgb?.let(::Color) ?: scheme.primary
+    // Shown on a softer wash of the same colour, so the shape itself reads.
+    val ground = tile.copy(alpha = 0.32f).compositeOver(scheme.surfaceContainer)
+    val shaped = remember(playlist, tile) {
+        playlist.copy(coverColorArgb = tile.toArgb(), coverShapeType = playlist.coverShapeType ?: PlaylistShapeType.Circle.name)
+    }
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize().background(ground),
+        contentAlignment = BiasAlignment(0f, 0.06f)
+    ) {
+        PlaylistCover(playlist = shaped, playlistSongs = persistentListOf(), size = maxWidth * 0.56f)
     }
 }

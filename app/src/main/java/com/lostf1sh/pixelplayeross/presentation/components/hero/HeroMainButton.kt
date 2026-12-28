@@ -2,7 +2,6 @@ package com.lostf1sh.pixelplayeross.presentation.components.hero
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -48,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import com.lostf1sh.pixelplayeross.presentation.motion.FULL_TURN
 import com.lostf1sh.pixelplayeross.presentation.motion.MotionPresets
 import com.lostf1sh.pixelplayeross.presentation.motion.SoftShape
-import com.lostf1sh.pixelplayeross.presentation.motion.easeOutCubic
 import com.lostf1sh.pixelplayeross.presentation.motion.mix
 import com.lostf1sh.pixelplayeross.presentation.motion.placePath
 import com.lostf1sh.pixelplayeross.presentation.motion.rememberReducedMotion
@@ -63,7 +61,7 @@ import kotlin.math.max
  * - **Playing** → [SoftShape.Cookie4] rotating continuously (`18 s` per revolution)
  * - **Downloading** (`progress != null`) → plain circle with a gliding progress arc (`400 ms`)
  *
- * Also rolls proportionally to [scrollRollRad] (`offset * 0.004 rad`), presses to `0.92×`, and
+ * Also turns by [scrollRollRad], read while drawing, presses to `0.92×`, and
  * crossfades late-arriving palette colors over `200 ms`.
  */
 @Composable
@@ -75,7 +73,7 @@ fun HeroMainButton(
     size: Dp = 68.dp,
     playing: Boolean = false,
     progress: Float? = null,
-    scrollRollRad: Float = 0f,
+    scrollRollRad: () -> Float = { 0f },
     containerColor: Color = MaterialTheme.colorScheme.primary,
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
@@ -112,17 +110,20 @@ fun HeroMainButton(
         }
     }
 
-    val spin = rememberInfiniteTransition(label = "HeroMainSpin")
-    val spinRad by spin.animateFloat(
-        initialValue = 0f,
-        targetValue = FULL_TURN,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 18_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "HeroMainSpinAngle",
-    )
-    val activeSpin = if (playing && !busy && !reduced) spinRad else 0f
+    // Only a playing button turns, and only the drawing below reads the angle.
+    val spinRad = if (playing && !busy && !reduced) {
+        rememberInfiniteTransition(label = "HeroMainSpin").animateFloat(
+            initialValue = 0f,
+            targetValue = FULL_TURN,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 18_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "HeroMainSpinAngle",
+        )
+    } else {
+        null
+    }
 
     val bg by animateColorAsState(
         targetValue = containerColor,
@@ -185,7 +186,7 @@ fun HeroMainButton(
                 x = center.x,
                 y = center.y,
                 radius = radius * 1.02f,
-                turnRad = activeSpin + scrollRollRad,
+                turnRad = (spinRad?.value ?: 0f) + scrollRollRad(),
                 into = placedPath,
             )
             drawPath(finalPath, bg)
@@ -227,41 +228,6 @@ fun HeroMainButton(
                     modifier = Modifier.size(size * 0.38f),
                 )
             }
-        }
-    }
-}
-
-/**
- * Trailing download button state switcher: dual-curve fade + scale (`0.8 -> 1.0`) wrapped in
- * `animateContentSize(Alignment.CenterEnd)` so row widths glide without jumping.
- */
-@Composable
-fun <S> DownloadStateSwitcher(
-    state: S,
-    modifier: Modifier = Modifier,
-    content: @Composable (S) -> Unit,
-) {
-    Box(
-        modifier = modifier.animateContentSize(
-            animationSpec = spring(dampingRatio = 1f, stiffness = 460f),
-            alignment = Alignment.CenterEnd,
-        ),
-        contentAlignment = Alignment.CenterEnd,
-    ) {
-        AnimatedContent(
-            targetState = state,
-            transitionSpec = {
-                val enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                    scaleIn(
-                        initialScale = 0.8f,
-                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 480f),
-                    )
-                val exit = fadeOut(tween(120, easing = { easeOutCubic(it) }))
-                enter.togetherWith(exit)
-            },
-            label = "DownloadStateSwitcher",
-        ) { target ->
-            content(target)
         }
     }
 }

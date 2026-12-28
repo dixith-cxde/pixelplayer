@@ -145,8 +145,8 @@ import com.lostf1sh.pixelplayeross.presentation.screens.InstalledUpdateDialog
 import com.lostf1sh.pixelplayeross.presentation.screens.SetupScreen
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.MainViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
-import com.lostf1sh.pixelplayeross.presentation.splash.LocalOpeningLandingRegistry
-import com.lostf1sh.pixelplayeross.presentation.splash.OpeningLandingRegistry
+import com.lostf1sh.pixelplayeross.presentation.splash.LocalOpeningLanding
+import com.lostf1sh.pixelplayeross.presentation.splash.OpeningLanding
 import com.lostf1sh.pixelplayeross.presentation.splash.PixelPlayerSplash
 import com.lostf1sh.pixelplayeross.ui.theme.PixelPlayerTheme
 import com.lostf1sh.pixelplayeross.ui.theme.resolveAppWideNowPlayingColorSchemePair
@@ -411,10 +411,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 var showAnimatedSplash by remember { mutableStateOf(playAnimatedSplash) }
-                val openingRegistry = remember { OpeningLandingRegistry() }
+                val openingLanding = remember { OpeningLanding(playing = playAnimatedSplash) }
 
                 androidx.compose.runtime.CompositionLocalProvider(
-                    LocalOpeningLandingRegistry provides openingRegistry
+                    LocalOpeningLanding provides openingLanding
                 ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Surface(
@@ -471,6 +471,7 @@ class MainActivity : ComponentActivity() {
                     if (showAnimatedSplash) {
                         PixelPlayerSplash(
                             systemSplashGone = systemSplashGone.value,
+                            contentReady = showSetupScreen != null,
                             onFinished = { showAnimatedSplash = false }
                         )
                     }

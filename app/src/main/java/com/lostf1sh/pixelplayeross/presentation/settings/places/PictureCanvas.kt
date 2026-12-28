@@ -35,7 +35,6 @@ import com.lostf1sh.pixelplayeross.presentation.motion.easeOutCubic
 import com.lostf1sh.pixelplayeross.presentation.motion.mix
 import com.lostf1sh.pixelplayeross.presentation.motion.placePath
 import com.lostf1sh.pixelplayeross.presentation.motion.stageOutline
-import com.lostf1sh.pixelplayeross.presentation.splash.BrandMark
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
@@ -64,7 +63,7 @@ data class PictureState(
     val haptics: Boolean = true,
     val headphonesResume: Boolean = true,
     val directOutput: Boolean = true,
-    val outputUsbDac: Boolean = false,
+    val outputUsbDac: Boolean = true,
     val outputUnchanged: Boolean = true,
     val lyricsScale: Float = 1f,
     val lyricLineCard: Boolean = true,
@@ -131,7 +130,7 @@ class PlaceMotion(
         val dt = if (still) Float.POSITIVE_INFINITY else seconds.coerceIn(0f, 0.05f)
         if (!still) {
             val driftFactor = if (now < awakeUntilSec) {
-                clamped((awakeUntilSec - now) / 2f)
+                clamped((awakeUntilSec - now) / 2f).coerceAtLeast(0.04f)
             } else {
                 0f
             }
@@ -295,12 +294,6 @@ class PictureCanvas(
         if (radius <= 0.2f) return
         val placed = placePath(outline.path, x, y, radius, turnRad, scratchPath)
         scope.drawPath(placed, ink(color))
-    }
-
-    fun mark(scope: DrawScope, x: Float, y: Float, height: Float, color: Color) {
-        with(BrandMark) {
-            scope.draw(center = Offset(x, y), height = height, color = ink(color))
-        }
     }
 
     fun text(
@@ -638,50 +631,5 @@ class SmallApp(
 
         fun beforeWidth(tileWidth: Float, tileHeight: Float): Float =
             tileWidth * 0.67f - min(min(tileWidth * 0.46f, tileHeight * 0.66f), 204f) * 0.5f
-    }
-}
-
-/** Ordered source shapes row used by Lyrics Sources & Downloads Extensions. */
-class SourceRow(private val kit: PictureCanvas, private val id: String) {
-    private val shapes = arrayOf(
-        SoftShape.Cookie9, SoftShape.Clover, SoftShape.Sun,
-        SoftShape.Flower, SoftShape.Puff, SoftShape.Cookie4,
-    )
-    private val sizes = floatArrayOf(1f, 0.74f, 0.58f)
-
-    fun placeOf(index: Int, count: Int): Float = when (count) {
-        1 -> 0.5f
-        2 -> if (index == 0) 0.34f else 0.7f
-        else -> floatArrayOf(0.25f, 0.56f, 0.8f)[index.coerceIn(0, 2)]
-    }
-
-    fun sizeOf(index: Int): Float = sizes[index.coerceIn(0, 2)]
-
-    fun paint(
-        scope: DrawScope,
-        letters: List<String>,
-        room: Rect,
-        y: Float,
-        radius: Float,
-        bump: (Int) -> Float = { 0f },
-    ) {
-        val count = min(3, letters.size)
-        for (i in 0 until count) {
-            val x = room.left + room.width * kit.motion.spring("${id}_x_$i", placeOf(i, count), stiffness = 150f, damping = 0.72f)
-            val s = radius * kit.motion.spring("${id}_s_$i", sizeOf(i), stiffness = 150f, damping = 0.72f)
-            val first = clamped(kit.motion.flag("${id}_f_$i", i == 0))
-            val bg = lerp(kit.scheme.surface, kit.scheme.primary, first)
-            val fg = lerp(kit.scheme.onSurface, kit.scheme.onPrimary, first)
-            kit.shape(
-                scope,
-                shapes[i % shapes.size],
-                x,
-                y,
-                s * (1f + bump(i) * 0.12f),
-                bg,
-                kit.now * 0.12f * (if (i % 2 == 1) -1f else 1f),
-            )
-            kit.text(scope, letters[i], x, y + s * 0.3f, s * 0.86f, fg, centered = true)
-        }
     }
 }

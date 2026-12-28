@@ -1,42 +1,34 @@
 package com.lostf1sh.pixelplayeross.presentation.splash
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorGroup
@@ -57,22 +49,18 @@ import androidx.graphics.shapes.toPath
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.presentation.motion.FULL_TURN
 import com.lostf1sh.pixelplayeross.presentation.motion.SoftShape
-import com.lostf1sh.pixelplayeross.presentation.motion.easeOutCubic
-import com.lostf1sh.pixelplayeross.presentation.motion.heroOutline
 import com.lostf1sh.pixelplayeross.presentation.motion.mix
-import com.lostf1sh.pixelplayeross.presentation.motion.placePath
 import com.lostf1sh.pixelplayeross.presentation.motion.rememberReducedMotion
 import com.lostf1sh.pixelplayeross.presentation.motion.segment
 import com.lostf1sh.pixelplayeross.presentation.motion.smooth
 import com.lostf1sh.pixelplayeross.presentation.motion.springAt
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.min
+import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -88,52 +76,59 @@ private const val GlyphSettledScale = 0.6f
 
 /** Container diameter relative to the settled mark. */
 private const val ContainerToGlyph = 1.85f
-private const val HaloToContainer = 1.24f
+private const val HaloToContainer = 1.22f
 
 private const val SystemSplashWaitTimeoutMs = 500L
-private const val NoteBeatDelayMs = 170L
-private const val EmblemBeatDelayMs = 500L
-private const val RevealDelayBareMs = 700L
-private const val RevealDurationBareMs = 480
-private const val RingDurationSec = 1.5f
-private const val MinHoldSec = 0.12f
-private const val QuietFadeMs = 220
 
-/** Alternating organic shapes for the orbiting cold-start cover ring. */
-private val RingCoverShapes = arrayOf(
+private val RingRadius = 124.dp
+private val RingCoverHalf = 33.dp
+
+/** How long the covers circle at least, so the ring is seen before it lands. */
+private const val LeastOrbit = 1.3f
+
+/** From here on the covers land even if their full-size pictures are still loading. */
+private const val PatientOrbit = 2.2f
+
+/** When the opening gives up on Home's covers, with and without a ring to show meanwhile. */
+private const val LongestWait = 3.4f
+private const val LongestBareWait = 1.9f
+
+/** Where the page behind has no covers at all. */
+private const val BareHold = 1.2f
+
+// Seconds after the covers leave the ring.
+private const val FlightStagger = 0.035f
+private const val CoversLanded = 0.95f
+private const val LandingEnd = 1.12f
+private const val BareEnd = 0.45f
+
+private const val COVER_PX = 512
+
+/** The shape each cover has in the ring, before it takes on the one it has in the mix. */
+private val RingShapes = arrayOf(
     SoftShape.Cookie9,
     SoftShape.Clover,
     SoftShape.Cookie4,
     SoftShape.Flower,
     SoftShape.Cookie6,
-    SoftShape.Puff,
     SoftShape.Sun,
-    SoftShape.Cookie12,
 )
 
-// M3 emphasized-accelerate: the reveal starts gently under the emblem, then rushes out.
-private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-
 /**
- * Material Expressive cold-start opening animation handing off from the Android SplashScreen API.
+ * The opening after the system splash, whose last frame is this one's first.
  *
- * - **Frame 0**: exact match of `splash_background` and `splash_icon` from the system splash.
- * - **Quiet path** (reduced motion): crisp `220 ms` smooth fade straight into the live app.
- * - **Bare path** (no cached covers): `SoftShape.Cookie9` hole pops around the mark, beats,
- *   then opens across the viewport while the emblem swells and fades.
- * - **Cover-ring path** (`>= 3` cached 192×192 covers in [OpeningKeep]): covers spring out into
- *   a rotating ring (`122 dp` phone radius, `stiffness = 260, damping = 0.6`, staggered `0.014 s`)
- *   clipped to alternating [SoftShape]s; a two-layer `evenOdd` `Cookie9` portal punches open
- *   (`0.34 -> 0.90 s` primary field, `0.40 -> 0.98 s` lighter accent ring); covers fly along
- *   parabolic Y arcs straight into their registered Home card rects (`LocalOpeningLandingRegistry`)
- *   and fade early if overlapping the bottom bar (`0.84 -> 1.0`).
+ * The covers of the Your Mix collage circle the app's mark over a closed curtain. Once Home stands
+ * behind it with its covers loaded, they fly to their places in the collage, changing into the
+ * shapes they have there, while the curtain fades. The page never shows before that. A start on
+ * another page, or without covers, fades to the page from the mark alone.
  *
- * Touch hit-testing unlocks past halfway so the user is never trapped waiting for tail easing.
+ * @param contentReady the page behind has been chosen, so the curtain may open.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PixelPlayerSplash(
     systemSplashGone: Boolean,
+    contentReady: Boolean,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -143,26 +138,18 @@ fun PixelPlayerSplash(
     val startBackground = colorResource(R.color.splash_background)
     val startGlyph = colorResource(R.color.splash_glyph)
     val reducedMotion = rememberReducedMotion()
-    val registry = LocalOpeningLandingRegistry.current
+    val landing = LocalOpeningLanding.current
     val currentOnFinished by rememberUpdatedState(onFinished)
     val currentSystemSplashGone by rememberUpdatedState(systemSplashGone)
+    val currentContentReady by rememberUpdatedState(contentReady)
 
-    var cachedCovers by remember { mutableStateOf<List<ImageBitmap>>(emptyList()) }
-    var cacheLoaded by remember { mutableStateOf(false) }
-
-    LaunchedEffect(context, reducedMotion) {
-        if (!reducedMotion) {
-            cachedCovers = OpeningKeep.load(context)
-        }
-        cacheLoaded = true
-    }
-
+    val ring = remember { CoverRing() }
     val containerMorphs = remember {
         morphChain(
             MaterialShapes.SoftBurst,
             MaterialShapes.Cookie9Sided,
             MaterialShapes.Cookie12Sided,
-            MaterialShapes.Circle,
+            MaterialShapes.Cookie7Sided,
         )
     }
     val haloMorphs = remember {
@@ -170,95 +157,77 @@ fun PixelPlayerSplash(
             MaterialShapes.Cookie12Sided,
             MaterialShapes.SoftBurst,
             MaterialShapes.Cookie9Sided,
-            MaterialShapes.Circle,
+            MaterialShapes.Cookie6Sided,
         )
     }
     val scratch = remember { android.graphics.Path() }
-    val portalPath = remember { Path() }
-    val coverClipPath = remember { Path() }
+    val coverPath = remember { Path() }
 
-    val blend = remember { Animatable(0f) }
-    val enter = remember { Animatable(0f) }
-    val settle = remember { Animatable(0f) }
-    val spin = remember { Animatable(0f) }
-    val morph = remember { Animatable(0f) }
-    val noteBeat = remember { Animatable(0f) }
-    val emblemBeat = remember { Animatable(0f) }
-    val reveal = remember { Animatable(0f) }
-    val quietAlpha = remember { Animatable(1f) }
-    var elapsedSec by remember { mutableFloatStateOf(0f) }
-    var holdsBackTouches by remember { mutableStateOf(true) }
+    var clock by remember { mutableFloatStateOf(0f) }
+    var releasedAt by remember { mutableFloatStateOf(Float.NaN) }
+    var lands by remember { mutableStateOf(false) }
+    var holdsTouches by remember { mutableStateOf(true) }
 
-    val hasCovers = cachedCovers.size >= 3
+    DisposableEffect(landing) {
+        onDispose { landing?.holdsCovers = false }
+    }
 
-    LaunchedEffect(cacheLoaded) {
-        if (!cacheLoaded) return@LaunchedEffect
+    if (!reducedMotion) {
+        LaunchedEffect(context) { ring.kept = OpeningKeep.load(context) }
+
+        val artworks by remember(landing) {
+            derivedStateOf { landing?.slots?.mapValues { it.value.artwork }.orEmpty() }
+        }
+        LaunchedEffect(artworks) {
+            artworks.forEach { (index, artwork) ->
+                if (artwork == null || ring.liveArtwork[index] == artwork) return@forEach
+                launch {
+                    val cover = OpeningKeep.fetch(context, artwork, COVER_PX) ?: return@launch
+                    ring.liveArtwork[index] = artwork
+                    ring.live[index] = cover.asImageBitmap()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
         withTimeoutOrNull(SystemSplashWaitTimeoutMs) {
             snapshotFlow { currentSystemSplashGone }.first { it }
         }
+        var last = withFrameNanos { it }
+        while (true) {
+            val frame = withFrameNanos { it }
+            // A slow frame while the app starts holds the motion back rather than skipping it.
+            val step = ((frame - last) / 1e9f).coerceIn(0f, 0.032f)
+            last = frame
+            clock += step
+            val slots = landing?.slots.orEmpty()
+            ring.step(clock, step, slots.size)
 
-        if (reducedMotion) {
-            quietAlpha.animateTo(0f, tween(QuietFadeMs, easing = FastOutSlowInEasing))
-            currentOnFinished()
-            return@LaunchedEffect
-        }
-
-        if (hasCovers) {
-            // Cover-ring + dual-layer Cookie9 portal opening (ends 1.5 s).
-            val startNanos = androidx.compose.runtime.withFrameNanos { it }
-            var lastNanos = startNanos
-            var clock = 0f
-            while (clock < RingDurationSec) {
-                val frameNanos = androidx.compose.runtime.withFrameNanos { it }
-                // Cap tick step to 32 ms so cold-start hitches slow playback instead of skipping.
-                val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.032f)
-                lastNanos = frameNanos
-                clock += dt
-                elapsedSec = clock
-                if (clock >= MinHoldSec && holdsBackTouches && clock >= RingDurationSec * 0.55f) {
-                    holdsBackTouches = false
+            if (releasedAt.isNaN()) {
+                val orbit = clock - ring.firstBorn
+                val covered = slots.isNotEmpty() && slots.keys.all { ring.has(it) }
+                val sharp = covered && slots.all { (index, slot) -> ring.liveArtwork[index] == slot.artwork }
+                val settled = (sharp && orbit >= LeastOrbit) || (covered && orbit >= PatientOrbit)
+                val nowhere = landing?.homeShown != true && clock >= BareHold
+                val tooLong = clock >= if (ring.isEmpty) LongestBareWait else LongestWait
+                if (currentContentReady && (settled || nowhere || tooLong || reducedMotion)) {
+                    lands = slots.isNotEmpty() && !ring.isEmpty && !reducedMotion
+                    releasedAt = clock
                 }
+                continue
             }
-            currentOnFinished()
-            return@LaunchedEffect
-        }
-
-        // Bare path: beating mark + morphing container + Cookie9 clear-reveal hole.
-        coroutineScope {
-            launch { blend.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
-            launch { enter.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 300f)) }
-            launch { settle.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 320f)) }
-            launch {
-                spin.animateTo(
-                    1f,
-                    tween(RevealDelayBareMs.toInt() + RevealDurationBareMs, easing = LinearOutSlowInEasing),
-                )
+            val since = clock - releasedAt
+            if (since >= if (lands) CoversLanded else BareEnd * 0.6f) {
+                holdsTouches = false
+                landing?.holdsCovers = false
             }
-            launch {
-                morph.animateTo(2f, tween(RevealDelayBareMs.toInt(), easing = FastOutSlowInEasing))
-                morph.animateTo(3f, tween(RevealDurationBareMs, easing = FastOutSlowInEasing))
-            }
-            launch {
-                delay(NoteBeatDelayMs)
-                noteBeat.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
-                noteBeat.animateTo(0f, spring(dampingRatio = 0.3f, stiffness = 380f))
-            }
-            launch {
-                delay(EmblemBeatDelayMs)
-                emblemBeat.animateTo(1f, tween(110, easing = FastOutSlowInEasing))
-                emblemBeat.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 420f))
-            }
-            launch {
-                delay(RevealDelayBareMs)
-                reveal.animateTo(1f, tween(RevealDurationBareMs, easing = EmphasizedAccelerate)) {
-                    if (value >= 0.5f) holdsBackTouches = false
-                }
-            }
+            if (since >= if (lands) LandingEnd else BareEnd) break
         }
         currentOnFinished()
     }
 
-    val touchModifier = if (holdsBackTouches) {
+    val touches = if (holdsTouches) {
         Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
@@ -274,256 +243,180 @@ fun PixelPlayerSplash(
         modifier = modifier
             .fillMaxSize()
             .clearAndSetSemantics { }
-            .then(touchModifier)
-            .graphicsLayer {
-                compositingStrategy = CompositingStrategy.Offscreen
-                alpha = quietAlpha.value
-            },
+            .then(touches),
     ) {
-        if (reducedMotion) {
-            drawRect(startBackground)
-            drawGlyph(glyph, startGlyph, 1f, 0f, 1f)
-            return@Canvas
+        val now = clock
+        val since = if (releasedAt.isNaN()) 0f else now - releasedAt
+        val curtain = if (lands) {
+            1f - smooth(segment(since, 0.3f, 0.85f))
+        } else {
+            1f - smooth(segment(since, 0f, BareEnd))
         }
+        val blend = smooth(segment(now, 0f, 0.5f))
+        if (curtain > 0f) drawRect(lerp(startBackground, scheme.background, blend), alpha = curtain)
 
-        if (hasCovers) {
-            drawCoverRingOpening(
-                clock = elapsedSec,
-                covers = cachedCovers,
-                targets = registry?.sortedCoverRects().orEmpty(),
-                bottomBarTop = registry?.bottomBarTopPx ?: Float.POSITIVE_INFINITY,
-                field = startBackground,
-                accentField = lerp(startBackground, startGlyph, 0.36f),
-                markColor = startGlyph,
-                pageInk = scheme.onSurface,
-                glyph = glyph,
-                brandLanding = registry?.brandLanding,
-                portalPath = portalPath,
-                coverClipPath = coverClipPath,
-            )
-            return@Canvas
-        }
-
-        // Bare expressive morph reveal
-        val t = blend.value
-        val r = reveal.value
-        val background = lerp(startBackground, scheme.surface, t)
-        val glyphColor = lerp(startGlyph, scheme.onPrimaryContainer, t)
-        val emblemAlpha = (1f - r / 0.6f).coerceIn(0f, 1f)
-        val emblemScale = (1f + 0.07f * emblemBeat.value) * (1f + 0.6f * r)
-
-        val unit = SystemSplashIconSize.toPx() / glyph.viewport
-        val glyphScale = 1f + (GlyphSettledScale - 1f) * settle.value
-        val containerDiameter = glyph.extent * unit * GlyphSettledScale * ContainerToGlyph
-        val containerRotation = -70f + 160f * spin.value
-        val morphProgress = morph.value
-
-        drawRect(background)
-
-        if (r > 0f) {
-            val start = containerDiameter * 0.45f
-            val end = hypot(size.width, size.height) * 1.05f
+        // The mark steps back as the covers leave it.
+        val leaving = if (lands) smooth(segment(since, 0f, 0.4f)) else 1f - curtain
+        if (leaving < 1f) {
+            val alpha = 1f - leaving
+            val still = reducedMotion
+            val enter = if (still) 1f else springAt(now, stiffness = 300f, damping = 0.55f)
+            val settle = if (still) 1f else springAt(now, stiffness = 320f, damping = 0.8f)
+            val spin = if (still) 0f else now * 46f
+            val beat = if (still) 0f else pulse(now, 0.92f)
+            val size = (1f + 0.05f * beat) * mix(1f, 0.7f, leaving)
+            val unit = SystemSplashIconSize.toPx() / glyph.viewport
+            val container = glyph.extent * unit * GlyphSettledScale * ContainerToGlyph
+            // There and back through the shapes for as long as Home takes.
+            val turn = (now * 0.8f) % (2f * containerMorphs.size)
+            val morph = containerMorphs.size - abs(turn - containerMorphs.size)
             drawMorph(
-                chain = containerMorphs,
-                progress = morphProgress,
-                scratch = scratch,
-                diameter = start + (end - start) * r,
-                rotation = containerRotation,
-                color = Color.Black,
-                blendMode = BlendMode.Clear,
+                haloMorphs, morph, scratch, container * HaloToContainer * enter * size, -spin * 0.7f,
+                scheme.tertiary.copy(alpha = 0.22f * alpha * blend),
+            )
+            drawMorph(
+                containerMorphs, morph, scratch, container * enter * size, spin,
+                scheme.primaryContainer.copy(alpha = alpha),
+            )
+            drawGlyph(
+                glyph = glyph,
+                color = lerp(startGlyph, scheme.onPrimaryContainer, blend),
+                glyphScale = mix(1f, GlyphSettledScale, settle) * size,
+                beat = beat,
+                alpha = alpha,
             )
         }
 
-        if (emblemAlpha <= 0f) return@Canvas
+        val fade = if (lands) 1f - segment(since, CoversLanded, LandingEnd) else curtain
+        for (index in 0 until OpeningKeep.MAX_COVERS) {
+            drawRingCover(ring, index, now, since, landing?.slots?.get(index).takeIf { lands }, lands, fade, coverPath)
+        }
+    }
+}
 
-        drawMorph(
-            chain = haloMorphs,
-            progress = morphProgress,
-            scratch = scratch,
-            diameter = containerDiameter * HaloToContainer * enter.value * emblemScale,
-            rotation = 40f - 130f * spin.value,
-            color = scheme.tertiary.copy(alpha = 0.22f * emblemAlpha * t),
-        )
-        drawMorph(
-            chain = containerMorphs,
-            progress = morphProgress,
-            scratch = scratch,
-            diameter = containerDiameter * enter.value * emblemScale,
-            rotation = containerRotation,
-            color = scheme.primaryContainer.copy(alpha = emblemAlpha),
-        )
+/** The covers circling the mark: last session's until this session's have loaded. */
+private class CoverRing {
+    var kept by mutableStateOf<List<ImageBitmap>>(emptyList())
+    val live = mutableStateMapOf<Int, ImageBitmap>()
+    val liveArtwork = HashMap<Int, String>()
 
-        drawGlyph(
-            glyph = glyph,
-            color = glyphColor.copy(alpha = glyphColor.alpha * emblemAlpha),
-            glyphScale = glyphScale * emblemScale,
-            beat = noteBeat.value,
-            alpha = 1f,
+    /** When each cover joined, and when its picture of this session came in. */
+    val born = FloatArray(OpeningKeep.MAX_COVERS) { Float.NaN }
+    val sharpened = FloatArray(OpeningKeep.MAX_COVERS) { Float.NaN }
+    var firstBorn = Float.MAX_VALUE
+        private set
+    private var lastBorn = -1f
+
+    /** The number of places in the ring, which eases when Home shows more or fewer covers. */
+    var places = 0f
+        private set
+
+    val isEmpty: Boolean get() = firstBorn == Float.MAX_VALUE
+
+    fun has(index: Int): Boolean = index in live || index < kept.size
+
+    fun step(now: Float, seconds: Float, slots: Int) {
+        for (index in born.indices) {
+            if (live[index] != null && sharpened[index].isNaN()) sharpened[index] = now
+            if (!born[index].isNaN() || !has(index) || now < lastBorn + 0.05f) continue
+            born[index] = now
+            lastBorn = now
+            if (isEmpty) firstBorn = now
+        }
+        val wanted = (if (slots > 0) slots else kept.size).coerceIn(1, OpeningKeep.MAX_COVERS).toFloat()
+        places = if (places == 0f) wanted else mix(places, wanted, 1f - exp(-seconds * 8f))
+    }
+}
+
+private fun DrawScope.drawRingCover(
+    ring: CoverRing,
+    index: Int,
+    now: Float,
+    since: Float,
+    slot: OpeningSlot?,
+    lands: Boolean,
+    fade: Float,
+    path: Path,
+) {
+    val born = ring.born[index]
+    if (born.isNaN() || fade <= 0f) return
+    val appear = springAt(now - born, stiffness = 170f, damping = 0.62f)
+    // A cover without a place in the collage goes back behind the mark.
+    val stays = if (lands && slot == null) 1f - smooth(segment(since, 0f, 0.3f)) else 1f
+    val ringHalf = RingCoverHalf.toPx() * appear.coerceAtLeast(0f) * stays
+    if (ringHalf < 1f) return
+
+    val angle = index / ring.places * FULL_TURN + now * 1.25f - FULL_TURN / 4f
+    val away = RingRadius.toPx() * appear * stays
+    var x = center.x + cos(angle) * away
+    var y = center.y + sin(angle) * away
+    var halfWidth = ringHalf
+    var halfHeight = ringHalf
+    var rotation = 0f
+    var flight = 0f
+    if (slot != null) {
+        flight = springAt(since - index * FlightStagger, stiffness = 120f, damping = 0.84f)
+        val lift = sin(flight.coerceIn(0f, 1f) * PI.toFloat()) * 34.dp.toPx()
+        x = mix(x, slot.center.x, flight)
+        y = mix(y, slot.center.y, flight) - lift
+        halfWidth = mix(ringHalf, slot.size.width / 2f, flight)
+        halfHeight = mix(ringHalf, slot.size.height / 2f, flight)
+        rotation = slot.rotation * flight
+    }
+
+    val soft = RingShapes[index % RingShapes.size].radii
+    val turned = now * 0.45f * (if (index % 2 == 0) 1f else -1f) / FULL_TURN
+    path.rewind()
+    for (i in 0 until OUTLINE_POINTS) {
+        val share = i.toFloat() / OUTLINE_POINTS
+        var at = (share - turned) % 1f
+        if (at < 0f) at += 1f
+        val place = at * soft.size
+        val from = floor(place).toInt() % soft.size
+        val reach = mix(soft[from], soft[(from + 1) % soft.size], place - floor(place)) * ringHalf
+        val radius = if (slot == null) reach else mix(reach, slot.radii[i], flight)
+        val direction = share * FULL_TURN
+        val px = sin(direction) * radius
+        val py = -cos(direction) * radius
+        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+    }
+    path.close()
+
+    withTransform({
+        translate(x, y)
+        rotate(rotation, pivot = Offset.Zero)
+    }) {
+        clipPath(path) {
+            val live = ring.live[index]
+            val sharpened = ring.sharpened[index]
+            val sharp = if (live == null || sharpened.isNaN()) 0f else segment(now, sharpened, sharpened + 0.25f)
+            val kept = ring.kept.getOrNull(index)
+            if (kept != null && sharp < 1f) drawCropped(kept, halfWidth, halfHeight, fade)
+            if (live != null) drawCropped(live, halfWidth, halfHeight, if (kept == null) fade else fade * sharp)
+        }
+    }
+}
+
+/** Fills the box around the origin with the middle of [image]. */
+private fun DrawScope.drawCropped(image: ImageBitmap, halfWidth: Float, halfHeight: Float, alpha: Float) {
+    if (alpha <= 0f) return
+    val fill = maxOf(2f * halfWidth / image.width, 2f * halfHeight / image.height)
+    withTransform({
+        scale(fill, fill, pivot = Offset.Zero)
+    }) {
+        drawImage(
+            image = image,
+            dstOffset = IntOffset(-(image.width / 2f).roundToInt(), -(image.height / 2f).roundToInt()),
+            dstSize = IntSize(image.width, image.height),
+            alpha = alpha.coerceIn(0f, 1f),
         )
     }
 }
 
-private fun DrawScope.drawCoverRingOpening(
-    clock: Float,
-    covers: List<ImageBitmap>,
-    targets: List<Rect>,
-    bottomBarTop: Float,
-    field: Color,
-    accentField: Color,
-    markColor: Color,
-    pageInk: Color,
-    glyph: SplashGlyph,
-    brandLanding: Rect?,
-    portalPath: Path,
-    coverClipPath: Path,
-) {
-    val diagonal = hypot(size.width, size.height) * 0.72f
-    val primaryOpen = easeOutCubic(segment(clock, 0.34f, 0.90f))
-    val accentOpen = easeOutCubic(segment(clock, 0.40f, 0.98f))
-
-    // Layer 1: Accent Cookie9 halo punching open behind the primary field.
-    if (accentOpen < 1f) {
-        val accentRadius = diagonal * accentOpen
-        portalPath.reset()
-        portalPath.fillType = PathFillType.EvenOdd
-        portalPath.addRect(Rect(Offset.Zero, size))
-        if (accentRadius > 1f) {
-            val hole = placePath(
-                path = SoftShape.Cookie9.path,
-                x = center.x,
-                y = center.y,
-                radius = accentRadius,
-                turnRad = -0.35f + 0.8f * accentOpen,
-            )
-            portalPath.addPath(hole)
-        }
-        drawPath(portalPath, accentField)
-    }
-
-    // Layer 2: Primary Cookie9 portal field punching open.
-    if (primaryOpen < 1f) {
-        val fieldRadius = diagonal * primaryOpen
-        portalPath.reset()
-        portalPath.fillType = PathFillType.EvenOdd
-        portalPath.addRect(Rect(Offset.Zero, size))
-        if (fieldRadius > 1f) {
-            val hole = placePath(
-                path = SoftShape.Cookie9.path,
-                x = center.x,
-                y = center.y,
-                radius = fieldRadius,
-                turnRad = 0.6f * primaryOpen,
-            )
-            portalPath.addPath(hole)
-        }
-        drawPath(portalPath, field)
-    }
-
-    // Ring of organic SoftShape covers springing outward, then flying to Home rects.
-    val ringRadius = 122.dp.toPx()
-    val coverSide = 56.dp.toPx()
-    val visibleCount = min(covers.size, 8)
-    for (i in 0 until visibleCount) {
-        val appear = springAt(clock - i * 0.014f, stiffness = 260f, damping = 0.6f).coerceIn(0f, 1.2f)
-        if (appear <= 0.01f) continue
-
-        val baseAngle = (i.toFloat() / visibleCount) * FULL_TURN + clock * 0.55f
-        val ringCenter = Offset(
-            x = center.x + cos(baseAngle) * ringRadius * appear,
-            y = center.y + sin(baseAngle) * ringRadius * appear,
-        )
-
-        val flyStart = 0.42f + i * 0.02f
-        val fly = springAt(clock - flyStart, stiffness = 165f, damping = 0.86f).coerceIn(0f, 1f)
-        val target = targets.getOrNull(i)
-        val drawCenter: Offset
-        val drawHalf: Float
-        val melt: Float
-        val alpha: Float
-
-        if (target != null && fly > 0f) {
-            val arcLift = -sin(fly * PI.toFloat()) * 42.dp.toPx()
-            drawCenter = Offset(
-                x = mix(ringCenter.x, target.center.x, fly),
-                y = mix(ringCenter.y, target.center.y, fly) + arcLift,
-            )
-            drawHalf = mix(coverSide * 0.5f, min(target.width, target.height) * 0.5f, fly)
-            melt = 1f - smooth(fly)
-            val hitsBar = drawCenter.y + drawHalf > bottomBarTop
-            alpha = if (hitsBar) {
-                1f - segment(fly, 0.84f, 1f)
-            } else {
-                1f - segment(clock, 1.22f, 1.5f)
-            }
-        } else {
-            drawCenter = ringCenter
-            drawHalf = coverSide * 0.5f * appear.coerceAtMost(1.08f)
-            melt = 1f
-            alpha = 1f - segment(clock, 0.92f, 1.35f)
-        }
-
-        if (alpha <= 0.02f || drawHalf <= 1f) continue
-
-        heroOutline(
-            center = drawCenter,
-            half = drawHalf,
-            topCorner = 14.dp.toPx(),
-            bottomCorner = 14.dp.toPx(),
-            melt = melt,
-            shape = RingCoverShapes[i % RingCoverShapes.size].radii,
-            turnRad = clock * 0.4f * (if (i % 2 == 0) 1f else -1f) * melt,
-            target = coverClipPath,
-        )
-        val dstSize = (drawHalf * 2f).roundToInt().coerceAtLeast(1)
-        clipPath(coverClipPath) {
-            drawImage(
-                image = covers[i],
-                dstOffset = IntOffset((drawCenter.x - drawHalf).roundToInt(), (drawCenter.y - drawHalf).roundToInt()),
-                dstSize = IntSize(dstSize, dstSize),
-                alpha = alpha.coerceIn(0f, 1f),
-            )
-        }
-    }
-
-    // Center mark dips -9%, flies to landing target, and transitions ink as portal passes behind.
-    val dip = if (clock < 0.34f) {
-        1f - 0.09f * smooth(segment(clock, 0.08f, 0.30f))
-    } else {
-        mix(0.91f, 1f, smooth(segment(clock, 0.34f, 0.52f)))
-    }
-    val markFly = smooth(segment(clock, 0.46f, 0.96f))
-    val inkT = smooth(segment(primaryOpen, 0.08f, 0.35f))
-    val currentMarkColor = lerp(markColor, pageInk, inkT)
-    val markAlpha = 1f - segment(clock, 1.15f, 1.48f)
-    val unit = SystemSplashIconSize.toPx() / glyph.viewport
-    val iconSize = glyph.viewport * unit
-    val restScale = GlyphSettledScale * dip
-    val markCenter = if (brandLanding != null) {
-        Offset(mix(center.x, brandLanding.center.x, markFly), mix(center.y, brandLanding.center.y, markFly))
-    } else {
-        center
-    }
-    val markScale = if (brandLanding != null) {
-        mix(restScale, (brandLanding.height / iconSize).coerceIn(0.25f, 1f), markFly)
-    } else {
-        restScale * (1f + 0.14f * markFly)
-    }
-    val beat = sin(clock * FULL_TURN / OpeningBeat.LENGTH_SECONDS).coerceAtLeast(0f) * (1f - markFly)
-    withTransform({
-        translate(markCenter.x, markCenter.y)
-        scale(markScale * unit, markScale * unit, pivot = Offset.Zero)
-        translate(-glyph.viewport * 0.5f, -glyph.viewport * 0.5f)
-    }) {
-        val c = currentMarkColor.copy(alpha = currentMarkColor.alpha * markAlpha)
-        drawPath(glyph.body, c)
-        withTransform({
-            translate(0f, -glyph.noteLift * beat * 0.65f)
-            rotate(-8f * beat, pivot = glyph.notePivot)
-            scale(1f + 0.12f * beat, 1f + 0.12f * beat, pivot = glyph.notePivot)
-        }) {
-            drawPath(glyph.note, c)
-        }
-    }
+/** A short beat at the start of every [period]. */
+private fun pulse(time: Float, period: Float): Float {
+    val along = (time % period) / period
+    return if (along < 0.45f) sin(along / 0.45f * PI.toFloat()) else 0f
 }
 
 private fun DrawScope.drawGlyph(
@@ -533,24 +426,7 @@ private fun DrawScope.drawGlyph(
     beat: Float,
     alpha: Float,
 ) {
-    val unit = SystemSplashIconSize.toPx() / glyph.viewport
-    val iconSize = glyph.viewport * unit
-    val viewportCenter = Offset(glyph.viewport * 0.5f, glyph.viewport * 0.5f)
-    withTransform({
-        translate(center.x - iconSize * 0.5f, center.y - iconSize * 0.5f)
-        scale(unit, unit, pivot = Offset.Zero)
-        scale(glyphScale, glyphScale, pivot = viewportCenter)
-    }) {
-        val c = color.copy(alpha = color.alpha * alpha)
-        drawPath(glyph.body, c)
-        withTransform({
-            translate(0f, -glyph.noteLift * beat)
-            rotate(-12f * beat, pivot = glyph.notePivot)
-            scale(1f + 0.22f * beat, 1f + 0.22f * beat, pivot = glyph.notePivot)
-        }) {
-            drawPath(glyph.note, c)
-        }
-    }
+    glyph.draw(this, center, SystemSplashIconSize.toPx() * glyphScale, color.copy(alpha = color.alpha * alpha), beat)
 }
 
 private fun morphChain(vararg shapes: RoundedPolygon): List<Morph> =
@@ -563,7 +439,6 @@ private fun DrawScope.drawMorph(
     diameter: Float,
     rotation: Float,
     color: Color,
-    blendMode: BlendMode = BlendMode.SrcOver,
 ) {
     if (diameter <= 0f) return
     val index = progress.toInt().coerceIn(0, chain.lastIndex)
@@ -576,21 +451,39 @@ private fun DrawScope.drawMorph(
         scale(diameter, diameter, pivot = Offset.Zero)
         translate(-0.5f, -0.5f)
     }) {
-        drawPath(scratch.asComposePath(), color, blendMode = blendMode)
+        drawPath(scratch.asComposePath(), color)
     }
 }
 
-private class SplashGlyph(
+internal class SplashGlyph(
     val body: Path,
     val note: Path,
     val notePivot: Offset,
     val noteLift: Float,
     val viewport: Float,
     val extent: Float,
-)
+) {
+    /** Draws the mark centred on [center] at [side] across; [beat] (0..1) lifts and tips the note. */
+    fun draw(scope: DrawScope, center: Offset, side: Float, ink: Color, beat: Float) {
+        val unit = side / viewport
+        scope.withTransform({
+            translate(center.x, center.y)
+            scale(unit, unit, pivot = Offset.Zero)
+            translate(-viewport / 2f, -viewport / 2f)
+        }) {
+            drawPath(body, ink)
+            withTransform({
+                translate(0f, -noteLift * beat)
+                rotate(-10f * beat, pivot = notePivot)
+            }) {
+                drawPath(note, ink)
+            }
+        }
+    }
+}
 
 @Composable
-private fun rememberSplashGlyph(): SplashGlyph {
+internal fun rememberSplashGlyph(): SplashGlyph {
     val vector = ImageVector.vectorResource(R.drawable.splash_icon)
     return remember(vector) {
         val paths = mutableListOf<android.graphics.Path>()

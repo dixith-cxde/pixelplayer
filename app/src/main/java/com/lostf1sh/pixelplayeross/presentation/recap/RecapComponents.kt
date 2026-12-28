@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -59,6 +60,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +90,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
+import com.lostf1sh.pixelplayeross.presentation.motion.springAt
 import java.text.NumberFormat
 import kotlin.math.roundToLong
 import kotlinx.collections.immutable.ImmutableList
@@ -126,15 +130,6 @@ internal data class RecapPalette(
 )
 
 /**
- * The recap's own loud colour set: saturated pages with near-black or white ink, each paired with
- * a contrasting pop colour for the hero element. Fixed rather than theme-driven, so the story
- * (and every card shared from it) looks the same on every phone, like a printed poster.
- */
-@Composable
-internal fun rememberRecapPalettes(slides: List<RecapSlide>): ImmutableList<RecapPalette> =
-    remember(slides) { recapPalettesFor(slides) }
-
-/**
  * One palette per slide: pop colours in turn, except the persona page, which takes its time of
  * day's colours, and the closing card, which always uses [RecapSummaryPalette].
  */
@@ -161,7 +156,8 @@ private val Mint = Color(0xFF2EE6B0)
 private val Sky = Color(0xFF3DB8FF)
 private val Midnight = Color(0xFF16112B)
 
-// Each page pairs one loud colour with ink (or white) and a single pop that belongs with it;
+// Fixed rather than theme-driven, so the story and every card shared from it look the same on
+// every phone. Each page pairs one loud colour with ink (or white) and a single pop that belongs with it;
 // no page mixes two loud colours that fight (yellow with pink, pink with yellow).
 private val RecapPopPalettes: ImmutableList<RecapPalette> = persistentListOf(
     RecapPalette(background = ElectricViolet, content = Paper, accent = Lime, onAccent = Ink),
@@ -176,9 +172,6 @@ private val RecapPopPalettes: ImmutableList<RecapPalette> = persistentListOf(
 
 /** The closing card: black page, pink card with black ink, pink main button. */
 internal val RecapSummaryPalette = RecapPalette(background = Ink, content = Paper, accent = HotPink, onAccent = Ink)
-
-/** Palettes cycle by page, so neighbouring slides always differ whichever slides are present. */
-internal fun ImmutableList<RecapPalette>.forPage(page: Int): RecapPalette = this[page.mod(size)]
 
 @OptIn(ExperimentalTextApi::class)
 @Composable
@@ -210,15 +203,55 @@ internal fun revealFraction(progress: Float, order: Float): Float {
 internal fun revealSpan(progress: Float, start: Float, length: Float): Float =
     EmphasizedDecelerate.transform(((progress - start) / length).coerceIn(0f, 1f))
 
+/** Elements up to this tall come up from behind their own foot; taller ones lift and fade. */
+private val MaskedRiseLimit = 132.dp
+
 /**
- * Fades and lifts an element in as its slide reveals. [progress] is only read in the draw phase,
- * so a revealing slide never recomposes.
+ * Brings an element in as its slide reveals: a row of words rises from behind its own foot, a
+ * larger block fades and lifts. [progress] is only read in the draw phase, so a revealing slide
+ * never recomposes.
  */
 internal fun Modifier.recapReveal(progress: () -> Float, order: Int, distance: Dp = 32.dp): Modifier =
     graphicsLayer {
+        if (size.height > MaskedRiseLimit.toPx() || distance == 0.dp) {
+            val fraction = revealFraction(progress(), order.toFloat())
+            alpha = fraction
+            translationY = (1f - fraction) * distance.toPx()
+        }
+    }.drawWithContent {
+        if (size.height > MaskedRiseLimit.toPx() || distance == 0.dp) {
+            drawContent()
+            return@drawWithContent
+        }
         val fraction = revealFraction(progress(), order.toFloat())
-        alpha = fraction
-        translationY = (1f - fraction) * distance.toPx()
+        if (fraction <= 0f) return@drawWithContent
+        if (fraction >= 1f) {
+            drawContent()
+        } else {
+            // Wider than the element, which may be tilted or cast outside its own box.
+            val aside = 24.dp.toPx()
+            clipRect(left = -aside, top = -aside, right = size.width + aside, bottom = size.height + 2.dp.toPx()) {
+                translate(top = (1f - fraction) * size.height * 1.12f) {
+                    this@drawWithContent.drawContent()
+                }
+            }
+        }
+    }
+
+/**
+ * Lets a tile of the closing card fly in from ([fromX], [fromY]), turning and shrinking into its
+ * place [after] seconds into the page. [seconds] is only read in the draw phase.
+ */
+internal fun Modifier.recapFlyIn(seconds: () -> Float, after: Float, fromX: Dp, fromY: Dp): Modifier =
+    graphicsLayer {
+        val come = springAt(seconds() - after, stiffness = 100f, damping = 0.74f)
+        alpha = if (come <= 0f) 0f else 1f
+        translationX = (1f - come) * fromX.toPx()
+        translationY = (1f - come) * fromY.toPx()
+        rotationZ = (1f - come) * (if (fromX > 0.dp) 17f else -17f)
+        val scale = 1.5f - 0.5f * come
+        scaleX = scale
+        scaleY = scale
     }
 
 /**
@@ -656,54 +689,6 @@ private val DefaultBlobShapes = listOf(
     MaterialShapes.Clover8Leaf,
     MaterialShapes.Cookie9Sided
 )
-
-/**
- * The story's segmented progress: finished slides full, the current one filling with
- * [progress], later ones empty. Every value is read in the draw phase.
- */
-@Composable
-internal fun RecapProgressBar(
-    count: Int,
-    currentPage: () -> Int,
-    progress: () -> Float,
-    color: () -> Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        if (count <= 0) return@Canvas
-        val gap = 4.dp.toPx()
-        val segmentWidth = (size.width - gap * (count - 1)) / count
-        val radius = CornerRadius(size.height / 2f)
-        val tint = color()
-        val page = currentPage()
-        val current = progress().coerceIn(0f, 1f)
-        val rtl = layoutDirection == LayoutDirection.Rtl
-        for (index in 0 until count) {
-            val slot = if (rtl) count - 1 - index else index
-            val left = slot * (segmentWidth + gap)
-            drawRoundRect(
-                color = tint.copy(alpha = 0.3f),
-                topLeft = Offset(left, 0f),
-                size = Size(segmentWidth, size.height),
-                cornerRadius = radius
-            )
-            val fill = when {
-                index < page -> 1f
-                index == page -> current
-                else -> 0f
-            }
-            if (fill > 0f) {
-                val width = segmentWidth * fill
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(if (rtl) left + segmentWidth - width else left, 0f),
-                    size = Size(width, size.height),
-                    cornerRadius = radius
-                )
-            }
-        }
-    }
-}
 
 /** A rotating, decorative shape bleeding off a slide's corner. */
 @Composable

@@ -1,245 +1,257 @@
 package com.lostf1sh.pixelplayeross.presentation.recap
 
-import android.graphics.Paint
-import android.graphics.Typeface
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.lostf1sh.pixelplayeross.presentation.motion.SoftShape
+import com.lostf1sh.pixelplayeross.presentation.motion.StageSpring
 import com.lostf1sh.pixelplayeross.presentation.motion.mix
-import com.lostf1sh.pixelplayeross.presentation.motion.placePath
-import com.lostf1sh.pixelplayeross.presentation.motion.rememberReducedMotion
-import kotlin.math.exp
-import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.floor
+import timber.log.Timber
 
-/** Period palettes matching Mornye's `RewindLook` (Material Expressive vivid solid colors). */
-enum class RewindLook(
-    val ground: Color,
-    val ink: Color,
-    val accent: Color,
-) {
-    Year(ground = Color(0xFFFF6A3D), ink = Color(0xFF2A0C04), accent = Color(0xFFFFB499)),
-    Weeks(ground = Color(0xFF8EA6FF), ink = Color(0xFF13214A), accent = Color(0xFFC7D3FF)),
-    Quarter(ground = Color(0xFFFFCB2F), ink = Color(0xFF2B2205), accent = Color(0xFFFFE58A)),
-    HalfYear(ground = Color(0xFFFFB4CB), ink = Color(0xFF4A0F2B), accent = Color(0xFFFFD9E5)),
+/** The yearly recap's own colours, on its card and on the page the card opens into. */
+internal object RewindLook {
+    val Ground = Color(0xFFFF6A3D)
+    val Ink = Color(0xFF2A0C04)
+
+    /** A digit's face while it has no cover. */
+    val Empty = lerp(Ground, Ink, 0.28f)
 }
 
+/** Where a digit stands: the middle of its height, and how large it is. */
+internal data class DigitPlace(val at: Offset, val size: Float)
+
 /**
- * Shared-element origin captured when tapping a Recap entry card so the story screen expands
- * cleanly out of the card's exact rect and corner radius.
+ * The number of a recap. Each digit is a window onto album covers that roll by behind it. The
+ * card hands its number to the story it opens, which goes on with the same covers.
  */
-data class RewindOrigin(
-    val cardRect: Rect,
-    val cornerRadiusPx: Float,
-    val look: RewindLook,
-    val digitsText: String,
+internal class RewindNumber(val text: String, val covers: RewindCovers = RewindCovers()) {
+    val digits: List<RewindDigit> = text.map { RewindDigit(it.toString()) }
+
+    val hasFaces: Boolean get() = digits.any { it.faces.isNotEmpty() }
+    val isResting: Boolean get() = digits.all { it.isResting }
+
+    /** Deals [urls] out over the digits, like cards. */
+    fun deal(urls: List<String>) {
+        if (urls.isEmpty()) return
+        val each = maxOf(1, 6 / digits.size + 1)
+        digits.forEachIndexed { i, digit ->
+            digit.faces = List(each) { j -> urls[(i + j * digits.size) % urls.size] }.distinct()
+        }
+    }
+
+    fun step(seconds: Float) = digits.forEach { it.step(seconds) }
+}
+
+internal class RewindDigit(val glyph: String) {
+    // State, so that covers dealt to a number at rest are drawn at once.
+    var faces: List<String> by mutableStateOf(emptyList())
+    private val roll = StageSpring(0f, stiffness = 90f, damping = 0.74f)
+    private val grow = StageSpring(1f, stiffness = 300f, damping = 0.6f)
+
+    val isResting: Boolean get() = roll.isResting && grow.isResting
+
+    /** How much larger it is while a finger is near. */
+    var growth: Float
+        get() = grow.value
+        set(value) {
+            grow.target = value
+        }
+
+    fun roll() {
+        roll.target = floor(roll.target + 0.5f) + 1f
+    }
+
+    fun step(seconds: Float) {
+        roll.step(seconds)
+        grow.step(seconds)
+    }
+
+    /** Draws the digit [size] tall around [at]: first its shape, then covers only inside it. */
+    fun DrawScope.paint(stage: RewindStage, at: Offset, size: Float, turn: Float, page: Color, empty: Color) {
+        if (size < 1f) return
+        val drawn = 200f
+        val text = stage.lay(glyph, drawn, weight = 900, tracking = 0f)
+        val canvas = drawContext.canvas
+        canvas.save()
+        canvas.translate(at.x, at.y)
+        if (turn != 0f) canvas.rotate(turn * 180f / PI.toFloat())
+        canvas.scale(size / drawn, size / drawn)
+        canvas.saveLayer(Rect(Offset.Zero, drawn * 0.6f), Paint())
+        drawText(
+            text,
+            color = Color.Black,
+            topLeft = Offset(-text.size.width / 2f, drawn * 0.345f - text.firstBaseline),
+        )
+        val side = drawn * 0.93f
+        val first = floor(roll.value).toInt()
+        for (i in first - 1..first + 1) {
+            val top = (i - roll.value) * side - side / 2f
+            if (top >= side / 2f || top <= -side * 1.5f) continue
+            val box = Rect(-side / 2f, top, side / 2f, top + side + 0.6f)
+            val face = faces.getOrNull(i.mod(faces.size.coerceAtLeast(1)))
+            // Without covers the faces still differ, or rolling would not show.
+            val blank = if (i.mod(2) == 0) empty else lerp(empty, page, 0.22f)
+            cover(stage, face, box, blank, blend = BlendMode.SrcAtop)
+            // A digit must not melt into its page.
+            if (stage.covers.looksLike(face, page)) {
+                drawRect(
+                    empty.copy(alpha = 0.62f),
+                    topLeft = box.topLeft,
+                    size = box.size,
+                    blendMode = BlendMode.SrcAtop,
+                )
+            }
+        }
+        canvas.restore()
+        canvas.restore()
+    }
+}
+
+/** The card a story opens out of and closes back into, in the pixels of its window. */
+internal class RewindOrigin(
+    val year: Int,
+    val card: Rect,
+    val cornerPx: Float,
+    val digits: List<DigitPlace>,
+    val number: RewindNumber,
+    /** What the window showed when the card was tapped; it stays behind the growing card. */
+    val backdrop: ImageBitmap?,
 )
 
-@Stable
-class RewindOriginState {
-    var active by mutableStateOf<RewindOrigin?>(null)
-        private set
+/** Hands the tapped card over to the screen it opens. */
+internal object RewindOriginBus {
+    private var waiting: RewindOrigin? = null
 
-    fun start(origin: RewindOrigin) {
-        active = origin
+    fun offer(origin: RewindOrigin) {
+        waiting = origin
     }
 
-    fun clear() {
-        active = null
+    /** The origin for [year], once: a recap opened any other way must not find an old one. */
+    fun take(year: Int): RewindOrigin? = waiting?.takeIf { it.year == year }.also { waiting = null }
+}
+
+/** Takes a picture of the window [view] is in, or null where that is not possible. */
+internal fun captureWindow(view: View, onDone: (ImageBitmap?) -> Unit) {
+    val window = view.context.findActivity()?.window
+    val root = view.rootView
+    if (window == null || root.width <= 0 || root.height <= 0) {
+        onDone(null)
+        return
+    }
+    try {
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        PixelCopy.request(
+            window,
+            bitmap,
+            { result -> onDone(if (result == PixelCopy.SUCCESS) bitmap.asImageBitmap() else null) },
+            Handler(Looper.getMainLooper()),
+        )
+    } catch (e: IllegalArgumentException) {
+        Timber.w(e, "No picture of the window to open the recap over")
+        onDone(null)
     }
 }
 
-object RewindOriginBus {
-    val state = RewindOriginState()
-}
-
-/**
- * Cover-masked rolling digit display (`RewindNumber` / `RewindDigit`):
- * - Draws each digit silhouette into an offscreen layer, then fills with rolling geometric
- *   blocks via `BlendMode.SrcAtop`.
- * - Idle rolls every `4200 ms` (`stiffness = 90, damping = 0.74`).
- * - Pointer/touch proximity inflates digits with Gaussian falloff
- *   `1 + 0.2 * exp(-(dx / (digit * 0.55))^2)`.
- */
-@Composable
-fun RewindCoverDigits(
-    digits: String,
-    look: RewindLook,
-    modifier: Modifier = Modifier,
-    height: Dp = 84.dp,
-    inkOverride: Color? = null,
-    accentOverride: Color? = null,
-) {
-    val reduced = rememberReducedMotion()
-    var pointerX by remember { mutableFloatStateOf(Float.NaN) }
-    val rollAnim = remember { Animatable(0f) }
-
-    LaunchedEffect(reduced) {
-        if (reduced) return@LaunchedEffect
-        var step = 0f
-        while (true) {
-            delay(4200L)
-            step += 1f
-            rollAnim.animateTo(step, spring(dampingRatio = 0.74f, stiffness = 90f))
-        }
-    }
-
-    val textPaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-    }
-    val resolvedInk = inkOverride ?: look.ink
-    val resolvedAccent = accentOverride ?: look.accent
-    val cellColors = remember(resolvedInk, resolvedAccent) {
-        listOf(
-            resolvedInk,
-            resolvedInk.copy(alpha = 0.78f),
-            resolvedAccent,
-            resolvedInk.copy(alpha = 0.92f),
+/** The part of the window the story fills, from its card to all of it. */
+private class OpeningShape(
+    private val card: Rect?,
+    private val cornerPx: Float,
+    private val opened: Float,
+    private val pulledCornerPx: Float,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val from = card ?: Rect(0f, 0f, size.width, size.height)
+        val corner = maxOf(cornerPx * (1f - opened), pulledCornerPx)
+        return Outline.Rounded(
+            RoundRect(
+                left = mix(from.left, 0f, opened),
+                top = mix(from.top, 0f, opened),
+                right = mix(from.right, size.width, opened),
+                bottom = mix(from.bottom, size.height, opened),
+                cornerRadius = CornerRadius(corner, corner),
+            )
         )
     }
-    val glyphShapes = remember { arrayOf(SoftShape.Cookie9, SoftShape.Clover, SoftShape.Flower, SoftShape.Sun) }
-    val scratch = remember { Path() }
-
-    Canvas(
-        modifier = modifier
-            .height(height)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .pointerInput(digits) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset -> pointerX = offset.x },
-                    onHorizontalDrag = { change, _ ->
-                        pointerX = change.position.x
-                    },
-                    onDragEnd = { pointerX = Float.NaN },
-                    onDragCancel = { pointerX = Float.NaN },
-                )
-            },
-    ) {
-        if (digits.isEmpty()) return@Canvas
-        val count = digits.length
-        val slotW = (size.width / count).coerceAtMost(size.height * 0.85f)
-        val totalW = slotW * count
-        val startX = (size.width - totalW) * 0.5f
-        val baseTextSize = size.height * 0.96f
-        val roll = rollAnim.value
-
-        for (i in 0 until count) {
-            val ch = digits[i].toString()
-            val cx = startX + i * slotW + slotW * 0.5f
-            val mag = if (pointerX.isFinite()) {
-                val dx = (cx - pointerX) / (slotW * 0.55f).coerceAtLeast(1f)
-                1f + 0.2f * exp(-dx * dx)
-            } else {
-                1f
-            }
-            textPaint.textSize = baseTextSize * mag
-            textPaint.color = resolvedInk.toArgb()
-            val fm = textPaint.fontMetrics
-            val baseline = size.height * 0.5f - (fm.ascent + fm.descent) * 0.5f
-            drawContext.canvas.nativeCanvas.drawText(ch, cx, baseline, textPaint)
-        }
-
-        // Mask rolling stylized art inside the digit silhouettes via SrcAtop
-        val tileH = size.height
-        for (i in 0 until count) {
-            val cx = startX + i * slotW + slotW * 0.5f
-            val phase = (roll + i * 0.35f) % 4f
-            val baseIdx = phase.toInt()
-            val frac = phase - baseIdx
-            for (k in 0..1) {
-                val yOffset = (k - frac) * tileH
-                val shapeIdx = (baseIdx + k + i) % glyphShapes.size
-                val color = cellColors[(baseIdx + k + i) % cellColors.size]
-                val path = placePath(glyphShapes[shapeIdx].path, cx, size.height * 0.5f + yOffset, slotW * 0.72f, (i + k) * 0.4f, scratch)
-                drawPath(path, color, blendMode = BlendMode.SrcAtop)
-            }
-        }
-    }
 }
 
 /**
- * Animated card-to-story reveal wrapper (`RewindRoute` / `_Opening`):
- * - Forward spring: `stiffness = 96, dampingRatio = 0.95`
- * - Reverse dismissal fades opacity over the final `22%` (`(v / 0.22).coerceIn(0, 1)`)
+ * Clips the story to its card while it opens and closes, and lets it hang from the finger that
+ * pulls it down. Everything is read in the draw phase.
+ *
+ * @param opened 0 on the card, 1 filling the window.
+ * @param pulled how far down it has been pulled, in pixels.
  */
 @Composable
-fun RewindRouteClipContainer(
+internal fun RewindRouteClipContainer(
     origin: RewindOrigin?,
-    progress: Float,
+    opened: () -> Float,
+    closing: () -> Boolean,
+    pulled: () -> Float,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val p = progress.coerceIn(0f, 1f)
-    val fade = (p / 0.22f).coerceIn(0f, 1f)
-    val clipShape = if (origin != null && p < 0.999f) {
-        remember(origin, p) {
-            object : Shape {
-                override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-                    val r = Rect(
-                        left = mix(origin.cardRect.left, 0f, p),
-                        top = mix(origin.cardRect.top, 0f, p),
-                        right = mix(origin.cardRect.right, size.width, p),
-                        bottom = mix(origin.cardRect.bottom, size.height, p),
-                    )
-                    val corner = origin.cornerRadiusPx * (1f - p).coerceAtLeast(0f)
-                    val path = Path().apply {
-                        addRoundRect(RoundRect(r, CornerRadius(corner, corner)))
-                    }
-                    return Outline.Generic(path)
-                }
-            }
-        }
-    } else {
-        null
-    }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer {
-                alpha = if (origin != null) fade else 1f
-                if (clipShape != null) {
-                    clip = true
-                    shape = clipShape
-                }
-            },
+            .drawBehind {
+                val backdrop = origin?.backdrop ?: return@drawBehind
+                if (opened() < 0.9995f || pulled() > 0f) drawImage(backdrop)
+            }
     ) {
-        content()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val along = if (origin == null) 1f else opened().coerceIn(0f, 1f)
+                    val down = pulled()
+                    val away = if (size.height > 0f) (down / size.height).coerceIn(0f, 1f) else 0f
+                    // Lands on the card rather than vanishing over it.
+                    alpha = if (origin != null && closing()) (along / 0.22f).coerceIn(0f, 1f) else 1f
+                    translationY = down
+                    scaleX = 1f - away * 0.14f
+                    scaleY = 1f - away * 0.14f
+                    if (along < 0.9995f || down > 0f) {
+                        clip = true
+                        shape = OpeningShape(
+                            card = origin?.card,
+                            cornerPx = origin?.cornerPx ?: 0f,
+                            opened = along,
+                            pulledCornerPx = (away * 6f).coerceAtMost(1f) * 28.dp.toPx(),
+                        )
+                    }
+                }
+        ) {
+            content()
+        }
     }
 }

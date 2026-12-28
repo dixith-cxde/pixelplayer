@@ -2,6 +2,8 @@
 
 package com.lostf1sh.pixelplayeross.presentation.recap
 
+import android.content.res.Resources
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -397,29 +399,35 @@ private fun VarietyMeter(score: Int, palette: RecapPalette, reveal: () -> Float)
 }
 
 @Composable
-internal fun recapTasteTitle(taste: RecapTaste): String = when (taste.identity) {
-    RecapTasteIdentity.DEVOTEE -> stringResource(
+internal fun recapTasteTitle(taste: RecapTaste): String = recapTasteTitle(LocalResources.current, taste)
+
+internal fun recapTasteTitle(resources: Resources, taste: RecapTaste): String = when (taste.identity) {
+    RecapTasteIdentity.DEVOTEE -> resources.getString(
         if (taste.byGenre) R.string.recap_taste_devotee_genre else R.string.recap_taste_devotee_artist,
         taste.leader
     )
-    RecapTasteIdentity.EXPLORER -> stringResource(
+    RecapTasteIdentity.EXPLORER -> resources.getString(
         if (taste.byGenre) R.string.recap_taste_explorer_genre else R.string.recap_taste_explorer_artist
     )
-    RecapTasteIdentity.SHAPESHIFTER -> stringResource(R.string.recap_taste_shapeshifter)
-    RecapTasteIdentity.COMFORT -> stringResource(R.string.recap_taste_comfort)
+    RecapTasteIdentity.SHAPESHIFTER -> resources.getString(R.string.recap_taste_shapeshifter)
+    RecapTasteIdentity.COMFORT -> resources.getString(R.string.recap_taste_comfort)
 }
 
 @Composable
-private fun recapTasteDescription(taste: RecapTaste, leaderPercent: String): String = when (taste.identity) {
-    RecapTasteIdentity.DEVOTEE -> stringResource(
-        if (taste.byGenre) R.string.recap_taste_devotee_genre_desc else R.string.recap_taste_devotee_artist_desc,
-        taste.leader,
-        leaderPercent
-    )
-    RecapTasteIdentity.EXPLORER -> stringResource(R.string.recap_taste_explorer_desc)
-    RecapTasteIdentity.SHAPESHIFTER -> stringResource(R.string.recap_taste_shapeshifter_desc)
-    RecapTasteIdentity.COMFORT -> stringResource(R.string.recap_taste_comfort_desc, taste.leader)
-}
+private fun recapTasteDescription(taste: RecapTaste, leaderPercent: String): String =
+    recapTasteDescription(LocalResources.current, taste, leaderPercent)
+
+internal fun recapTasteDescription(resources: Resources, taste: RecapTaste, leaderPercent: String): String =
+    when (taste.identity) {
+        RecapTasteIdentity.DEVOTEE -> resources.getString(
+            if (taste.byGenre) R.string.recap_taste_devotee_genre_desc else R.string.recap_taste_devotee_artist_desc,
+            taste.leader,
+            leaderPercent
+        )
+        RecapTasteIdentity.EXPLORER -> resources.getString(R.string.recap_taste_explorer_desc)
+        RecapTasteIdentity.SHAPESHIFTER -> resources.getString(R.string.recap_taste_shapeshifter_desc)
+        RecapTasteIdentity.COMFORT -> resources.getString(R.string.recap_taste_comfort_desc, taste.leader)
+    }
 
 // endregion
 

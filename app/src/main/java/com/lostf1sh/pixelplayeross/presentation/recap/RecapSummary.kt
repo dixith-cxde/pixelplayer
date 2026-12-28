@@ -57,7 +57,8 @@ internal fun RecapSummarySlide(
     reveal: () -> Float,
     contentPadding: PaddingValues,
     scrollState: ScrollState,
-    actions: RecapSummaryActions
+    actions: RecapSummaryActions,
+    seconds: () -> Float
 ) {
     val cardLayer = rememberGraphicsLayer()
     RecapSlideColumn(contentPadding = contentPadding, scrollState = scrollState, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -73,7 +74,6 @@ internal fun RecapSummarySlide(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .recapReveal(reveal, order = 1)
                 .drawWithContent {
                     cardLayer.record { this@drawWithContent.drawContent() }
                     drawLayer(cardLayer)
@@ -81,7 +81,7 @@ internal fun RecapSummarySlide(
                 .background(palette.background)
                 .padding(12.dp)
         ) {
-            RecapSummaryCard(slide = slide, palette = palette)
+            RecapSummaryCard(slide = slide, palette = palette, seconds = seconds)
         }
         Spacer(Modifier.height(12.dp))
         // Stacked rather than side by side: translated labels do not fit half a phone's width.
@@ -145,7 +145,7 @@ internal fun RecapSummarySlide(
 }
 
 @Composable
-private fun RecapSummaryCard(slide: RecapSlide.Summary, palette: RecapPalette) {
+private fun RecapSummaryCard(slide: RecapSlide.Summary, palette: RecapPalette, seconds: () -> Float) {
     val locale = LocalConfiguration.current.locales[0]
     val minutes = remember(slide.totalMs, locale) {
         NumberFormat.getIntegerInstance(locale).format(recapListenedMinutes(slide.totalMs))
@@ -215,7 +215,7 @@ private fun RecapSummaryCard(slide: RecapSlide.Summary, palette: RecapPalette) {
             minFontSize = 20.sp,
             weight = 880
         )
-        Column {
+        Column(modifier = Modifier.recapFlyIn(seconds, 0.26f, (-430).dp, 70.dp)) {
             Text(
                 text = stringResource(R.string.recap_summary_minutes),
                 style = MaterialTheme.typography.labelLarge,
@@ -230,10 +230,21 @@ private fun RecapSummaryCard(slide: RecapSlide.Summary, palette: RecapPalette) {
                 weight = 950
             )
         }
-        cells.chunked(2).forEach { pair ->
+        cells.chunked(2).forEachIndexed { row, pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { cell ->
-                    SummaryCell(cell = cell, palette = palette, modifier = Modifier.weight(1f))
+                pair.forEachIndexed { column, cell ->
+                    SummaryCell(
+                        cell = cell,
+                        palette = palette,
+                        modifier = Modifier
+                            .weight(1f)
+                            .recapFlyIn(
+                                seconds,
+                                after = 0.39f + (row * 2 + column) * 0.13f,
+                                fromX = if (column == 0) (-300).dp else 300.dp,
+                                fromY = if (column == 0) 160.dp else 120.dp
+                            )
+                    )
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -242,6 +253,7 @@ private fun RecapSummaryCard(slide: RecapSlide.Summary, palette: RecapPalette) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .recapFlyIn(seconds, 0.91f, (-60).dp, 360.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(ink)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -284,6 +296,7 @@ private fun RecapSummaryCard(slide: RecapSlide.Summary, palette: RecapPalette) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .recapFlyIn(seconds, 0.91f, (-60).dp, 360.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(ink)
                     .padding(horizontal = 14.dp, vertical = 12.dp),

@@ -9,6 +9,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.graphics.TransformOrigin
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverFlightBus
 
 private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
@@ -28,6 +29,13 @@ fun enterTransition() = slideInHorizontally(
 ) + fadeIn(
     animationSpec = tween(TRANSITION_DURATION, easing = EmphasizedAccelerateEasing)
 )
+
+/**
+ * For pages opening on a [HeroCoverOrigin][com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverOrigin]:
+ * the cover itself makes the move, so the page only fades in around it.
+ */
+fun heroEnterTransition() =
+    if (HeroCoverFlightBus.state.activeOrigin != null) fadeIn(tween(140)) else enterTransition()
 
 fun exitTransition() = slideOutHorizontally(
     animationSpec = tween(TRANSITION_DURATION, easing = EmphasizedAccelerateEasing),

@@ -374,10 +374,11 @@ fun AppNavigation(
             composable(
                 route = Screen.Recap.route,
                 arguments = listOf(navArgument(RecapViewModel.YEAR_ARG) { type = NavType.IntType }),
-                enterTransition = { enterTransition() },
+                // The recap grows out of its card and shrinks back into it by itself.
+                enterTransition = { EnterTransition.None },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },
-                popExitTransition = { popExitTransition() },
+                popExitTransition = { ExitTransition.None },
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     RecapScreen(
@@ -460,7 +461,7 @@ fun AppNavigation(
             composable(
                 route = Screen.AlbumDetail.route,
                 arguments = listOf(navArgument("albumId") { type = NavType.StringType }),
-                enterTransition = { enterTransition() },
+                enterTransition = { heroEnterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },
                 popExitTransition = { popExitTransition() },
@@ -686,7 +687,7 @@ fun AppNavigation(
             }
             composable(
                 Screen.YouTubeAlbum.route,
-                enterTransition = { enterTransition() },
+                enterTransition = { heroEnterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },
                 popExitTransition = { popExitTransition() },

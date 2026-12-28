@@ -5,105 +5,169 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.graphics.drawable.toBitmap
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Atomic length-prefixed binary disk cache storing up to [MAX_COVERS] `192×192` PNG cover
- * thumbnails so the cold-start opening ring can animate before Home finishes loading.
+ * The covers of the Your Mix collage from the last session, kept small on disk so the opening can
+ * circle them before Home has loaded.
  */
 object OpeningKeep {
     private const val FILE_NAME = "opening_covers"
-    const val THUMB_PX = 192
-    const val MAX_COVERS = 12
+    private const val THUMB_PX = 256
+    const val MAX_COVERS = 6
 
     suspend fun load(context: Context): List<ImageBitmap> = withContext(Dispatchers.IO) {
         val file = File(context.noBackupFilesDir, FILE_NAME)
         if (!file.isFile) return@withContext emptyList()
+        val covers = ArrayList<ImageBitmap>(MAX_COVERS)
         runCatching {
-            DataInputStream(BufferedInputStream(file.inputStream())).use { input ->
-                val count = input.readInt().coerceIn(0, MAX_COVERS)
-                val out = ArrayList<ImageBitmap>(count)
-                repeat(count) {
-                    val len = input.readInt()
-                    if (len <= 0 || len > 512_000) return@use out
-                    val bytes = ByteArray(len)
+            DataInputStream(file.inputStream().buffered()).use { input ->
+                repeat(input.readInt().coerceIn(0, MAX_COVERS)) {
+                    val length = input.readInt()
+                    require(length in 1..1_000_000)
+                    val bytes = ByteArray(length)
                     input.readFully(bytes)
-                    BitmapFactory.decodeByteArray(bytes, 0, len)?.let { bmp ->
-                        out.add(bmp.asImageBitmap())
-                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, length)?.let { covers += it.asImageBitmap() }
                 }
-                out
             }
-        }.getOrDefault(emptyList())
+        }
+        covers
     }
 
-    suspend fun save(context: Context, bitmaps: List<Bitmap>) = withContext(Dispatchers.IO) {
-        if (bitmaps.isEmpty()) return@withContext
-        val dir = context.noBackupFilesDir
-        val target = File(dir, FILE_NAME)
-        val tmp = File(dir, "$FILE_NAME.new")
-        runCatching {
-            val capped = bitmaps.take(MAX_COVERS)
-            DataOutputStream(BufferedOutputStream(tmp.outputStream())).use { out ->
-                out.writeInt(capped.size)
-                val baos = ByteArrayOutputStream()
-                for (bmp in capped) {
-                    val scaled = if (bmp.width == THUMB_PX && bmp.height == THUMB_PX) {
-                        bmp
-                    } else {
-                        Bitmap.createScaledBitmap(bmp, THUMB_PX, THUMB_PX, true)
+    /** Keeps the covers at [artworks] for the next launch. */
+    suspend fun keep(context: Context, artworks: List<String>) {
+        val covers = artworks.take(MAX_COVERS).mapNotNull { fetch(context, it, THUMB_PX) }
+        if (covers.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            val target = File(context.noBackupFilesDir, FILE_NAME)
+            val fresh = File(context.noBackupFilesDir, "$FILE_NAME.new")
+            runCatching {
+                DataOutputStream(fresh.outputStream().buffered()).use { out ->
+                    out.writeInt(covers.size)
+                    covers.forEach { cover ->
+                        val bytes = ByteArrayOutputStream()
+                            .also { cover.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                            .toByteArray()
+                        out.writeInt(bytes.size)
+                        out.write(bytes)
                     }
-                    baos.reset()
-                    scaled.compress(Bitmap.CompressFormat.PNG, 90, baos)
-                    val bytes = baos.toByteArray()
-                    out.writeInt(bytes.size)
-                    out.write(bytes)
-                    if (scaled !== bmp) scaled.recycle()
                 }
-            }
-            if (!tmp.renameTo(target)) {
-                target.delete()
-                tmp.renameTo(target)
-            }
-        }.onFailure {
-            tmp.delete()
+                check(fresh.renameTo(target))
+            }.onFailure { fresh.delete() }
+        }
+    }
+
+    /** The cover at [artwork], cut to a square of [side] pixels. */
+    suspend fun fetch(context: Context, artwork: String, side: Int): Bitmap? {
+        val request = ImageRequest.Builder(context)
+            .data(artwork)
+            .size(side)
+            .allowHardware(false)
+            .build()
+        val drawable = (context.imageLoader.execute(request) as? SuccessResult)?.drawable ?: return null
+        return withContext(Dispatchers.Default) {
+            runCatching {
+                val whole = drawable.toBitmap()
+                val edge = min(whole.width, whole.height)
+                val square = Bitmap.createBitmap(whole, (whole.width - edge) / 2, (whole.height - edge) / 2, edge, edge)
+                if (edge <= side) square else Bitmap.createScaledBitmap(square, side, side, true)
+            }.getOrNull()
         }
     }
 }
 
-/**
- * Lightweight registry allowing Home cards and the brand title / tab icon to publish their
- * live window bounds so [PixelPlayerSplash] can fly covers and the mark into place.
- */
+/** Where one cover of the Your Mix collage rests on the screen, and its outline there. */
+class OpeningSlot(
+    val center: Offset,
+    val size: Size,
+    val rotation: Float,
+    val shape: Shape,
+    val artwork: String?,
+    /** How far the outline reaches from its middle, clockwise from the top. */
+    val radii: FloatArray,
+)
+
+/** Lets the Your Mix collage tell the opening where its covers belong. */
 @Stable
-class OpeningLandingRegistry {
-    val coverRects = mutableStateMapOf<Int, Rect>()
-    var brandLanding: Rect? = null
-    var bottomBarTopPx: Float = Float.POSITIVE_INFINITY
+class OpeningLanding(playing: Boolean) {
+    val slots = mutableStateMapOf<Int, OpeningSlot>()
 
-    fun reportCover(index: Int, rect: Rect) {
-        if (rect.width > 1f && rect.height > 1f) {
-            coverRects[index] = rect
-        }
+    /** Home is the page behind the opening, so covers will have somewhere to land. */
+    var homeShown by mutableStateOf(false)
+
+    /** The opening still holds the covers: the collage leaves their places empty. */
+    var holdsCovers by mutableStateOf(playing)
+
+    fun report(
+        index: Int,
+        center: Offset,
+        size: Size,
+        rotation: Float,
+        shape: Shape,
+        artwork: String?,
+        density: Density,
+    ) {
+        if (!holdsCovers || size.minDimension < 1f) return
+        val known = slots[index]
+        val sameOutline = known != null && known.shape === shape && known.size == size
+        if (sameOutline && known.center == center && known.artwork == artwork && known.rotation == rotation) return
+        val radii = if (sameOutline) known.radii else outlineRadii(shape, size, density)
+        slots[index] = OpeningSlot(center, size, rotation, shape, artwork, radii)
     }
-
-    fun clearCover(index: Int) {
-        coverRects.remove(index)
-    }
-
-    fun sortedCoverRects(): List<Rect> =
-        coverRects.entries.sortedBy { it.key }.map { it.value }
 }
 
-val LocalOpeningLandingRegistry = compositionLocalOf<OpeningLandingRegistry?> { null }
+val LocalOpeningLanding = compositionLocalOf<OpeningLanding?> { null }
+
+internal const val OUTLINE_POINTS = 240
+
+/** Samples [shape] at [size] as distances from its middle, so it can be mixed with other shapes. */
+private fun outlineRadii(shape: Shape, size: Size, density: Density): FloatArray {
+    val path = when (val outline = shape.createOutline(size, LayoutDirection.Ltr, density)) {
+        is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+        is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+        is Outline.Generic -> outline.path
+    }
+    val measure = PathMeasure().apply { setPath(path, true) }
+    val radii = FloatArray(OUTLINE_POINTS)
+    val samples = OUTLINE_POINTS * 4
+    for (i in 0 until samples) {
+        val point = measure.getPosition(measure.length * i / samples)
+        val x = point.x - size.width / 2f
+        val y = point.y - size.height / 2f
+        val turn = atan2(x, -y) / (2f * PI.toFloat())
+        val at = ((turn + 1f) * OUTLINE_POINTS).toInt() % OUTLINE_POINTS
+        radii[at] = max(radii[at], hypot(x, y))
+    }
+    // Directions no sample fell in take the reach of the one before them.
+    var last = radii.lastOrNull { it > 0f } ?: (size.minDimension / 2f)
+    for (i in radii.indices) if (radii[i] > 0f) last = radii[i] else radii[i] = last
+    return radii
+}

@@ -1,9 +1,5 @@
 package com.lostf1sh.pixelplayeross.presentation.screens.search.components
 
-import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
-import com.lostf1sh.pixelplayeross.presentation.components.HomeSongCard
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -19,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -39,8 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -51,9 +51,13 @@ import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.model.Artist
 import com.lostf1sh.pixelplayeross.data.model.Playlist
 import com.lostf1sh.pixelplayeross.data.model.Song
+import com.lostf1sh.pixelplayeross.presentation.components.HomeSongCard
 import com.lostf1sh.pixelplayeross.presentation.components.PlaylistCover
+import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImageListTargetSize
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverFlightBus
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverOrigin
 import com.lostf1sh.pixelplayeross.ui.theme.ShapeCache
 import com.lostf1sh.pixelplayeross.utils.formatSongCount
 import kotlinx.collections.immutable.ImmutableList
@@ -92,11 +96,19 @@ fun SearchAlbumCarousel(albums: List<SearchAlbumCard>, modifier: Modifier = Modi
     PressBounceGroup {
         LazyRow(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(albums, key = { it.key }) { album ->
+                val art = remember { arrayOf(Rect.Zero) }
+                val corner = with(LocalDensity.current) { 12.dp.toPx() }
                 HomeSongCard(
                     title = album.title,
                     subtitle = album.subtitle,
                     artModel = album.artwork,
-                    onClick = album.onOpen,
+                    onArtPlaced = { art[0] = it },
+                    onClick = {
+                        if (album.onPlay != null) {
+                            HeroCoverFlightBus.state.start(HeroCoverOrigin(album.key, album.artwork, art[0], corner, album.title))
+                        }
+                        album.onOpen()
+                    },
                     onLongClick = album.onLongPress,
                     isCurrent = album.isSelected,
                 ) {
