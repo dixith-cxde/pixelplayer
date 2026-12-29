@@ -287,7 +287,9 @@ fun GenreDetailScreen(
                         playerViewModel.showAndPlaySong(it, uiState.sortedSongs, genreDisplayName)
                     }
                 },
-                onBack = { navController.popBackStack() },
+                onBack = {
+                    if (isSelectionMode) multiSelectionState.clearSelection() else navController.popBackStack()
+                },
                 listState = lazyListState,
                 bottomPadding = PaddingValues(bottom = fabBottomPadding + 148.dp),
                 scrollLabel = genreFastScrollLabelProvider,

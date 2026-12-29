@@ -27,6 +27,10 @@ class HeroCoverFlightState {
         activeOrigin = origin
     }
 
+    fun forget() {
+        activeOrigin = null
+    }
+
     fun clear(key: String?) {
         if (activeOrigin?.key == key) activeOrigin = null
     }
@@ -41,7 +45,11 @@ class HeroCoverSource {
     }
 
     fun start(key: String, artworkModel: Any?, title: String, cornerPx: Float = rect.width / 2f) {
-        if (rect.isEmpty || artworkModel == null) return
+        if (rect.isEmpty || artworkModel == null) {
+            // An earlier flight that never landed must not pass for this one.
+            HeroCoverFlightBus.state.forget()
+            return
+        }
         HeroCoverFlightBus.state.start(HeroCoverOrigin(key, artworkModel, rect, cornerPx, title))
     }
 }

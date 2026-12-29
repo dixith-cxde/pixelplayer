@@ -480,19 +480,21 @@ private fun YtCollectionScreen(
     }
 }
 
-/** The picture of a YouTube page. The small one is already in memory; the sharp one replaces it once loaded. */
+/**
+ * The picture of a YouTube page. The one just tapped shows at once, as it is; the sharp one, without
+ * any bars, covers it once loaded.
+ */
 @Composable
 private fun YtHeroArt(art: String?) {
     val context = LocalContext.current
     val sharp = art?.replace(GOOGLE_ART_SIZE, "=w1080-h1080")
-    listOfNotNull(art, sharp).distinct().forEach { url ->
-        AsyncImage(
-            model = remember(url) { ImageRequest.Builder(context).data(url).transformations(TrimBarsTransformation).build() },
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
+    AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    AsyncImage(
+        model = remember(sharp) { ImageRequest.Builder(context).data(sharp).transformations(TrimBarsTransformation).build() },
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 /** Colours [content] after [art]. */

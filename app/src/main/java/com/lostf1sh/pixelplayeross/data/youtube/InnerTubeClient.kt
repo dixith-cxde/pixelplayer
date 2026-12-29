@@ -138,9 +138,11 @@ class InnerTubeClient @Inject constructor(private val okHttpClient: OkHttpClient
         }
         return YtArtistPage(
             artist = YtArtist(browseId, name, header?.thumbnail()),
-            topSongs = items.filterIsInstance<YtSong>().map { it.copy(artists = it.artists.ifEmpty { listOf(artistRef) }) },
-            albums = items.filterIsInstance<YtAlbum>(),
-            similarArtists = items.filterIsInstance<YtArtist>().filter { it.browseId != browseId },
+            topSongs = items.filterIsInstance<YtSong>().map { it.copy(artists = it.artists.ifEmpty { listOf(artistRef) }) }
+                // A song can be on the page as its video too; the lists need each one once.
+                .distinctBy { it.videoId },
+            albums = items.filterIsInstance<YtAlbum>().distinctBy { it.browseId },
+            similarArtists = items.filterIsInstance<YtArtist>().filter { it.browseId != browseId }.distinctBy { it.browseId },
             songsPlaylistId = songsPlaylistId,
         )
     }
