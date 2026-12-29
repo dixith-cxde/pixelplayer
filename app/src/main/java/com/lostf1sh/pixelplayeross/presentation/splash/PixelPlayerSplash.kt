@@ -20,6 +20,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -42,6 +43,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
@@ -119,7 +121,8 @@ private val RingShapes = arrayOf(
  *
  * The covers of the Your Mix collage circle the app's mark over a closed curtain. Once Home stands
  * behind it with its covers loaded, they fly to their places in the collage, changing into the
- * shapes they have there, while the curtain fades. The page never shows before that. A start on
+ * shapes they have there, while the curtain fades. They fly behind the mini player and the
+ * navigation bar, not over them. The page never shows before that. A start on
  * another page, or without covers, fades to the page from the mark alone.
  *
  * @param contentReady the page behind has been chosen, so the curtain may open.
@@ -161,7 +164,9 @@ fun PixelPlayerSplash(
         )
     }
     val scratch = remember { android.graphics.Path() }
-    val coverPath = remember { Path() }
+    val placed = remember { List(OpeningKeep.MAX_COVERS) { PlacedCover() } }
+    val placedAtHome = remember { PlacedCover() }
+    val middle = remember { FloatArray(2) }
 
     var clock by remember { mutableFloatStateOf(0f) }
     var releasedAt by remember { mutableFloatStateOf(Float.NaN) }
@@ -169,7 +174,10 @@ fun PixelPlayerSplash(
     var holdsTouches by remember { mutableStateOf(true) }
 
     DisposableEffect(landing) {
-        onDispose { landing?.holdsCovers = false }
+        onDispose {
+            landing?.holdsCovers = false
+            landing?.flight = null
+        }
     }
 
     if (!reducedMotion) {
@@ -214,6 +222,17 @@ fun PixelPlayerSplash(
                 if (currentContentReady && (settled || nowhere || tooLong || reducedMotion)) {
                     lands = slots.isNotEmpty() && !ring.isEmpty && !reducedMotion
                     releasedAt = clock
+                    if (lands) {
+                        landing?.flight = OpeningFlight { index, slot ->
+                            val now = clock
+                            val since = now - releasedAt
+                            val alpha = 1f - segment(since, CoversLanded, LandingEnd)
+                            val center = Offset(middle[0], middle[1])
+                            if (alpha > 0f && placeCover(ring, index, now, since, slot, true, center, placedAtHome)) {
+                                drawCover(ring, index, now, placedAtHome, alpha)
+                            }
+                        }
+                    }
                 }
                 continue
             }
@@ -245,6 +264,8 @@ fun PixelPlayerSplash(
             .clearAndSetSemantics { }
             .then(touches),
     ) {
+        middle[0] = center.x
+        middle[1] = center.y
         val now = clock
         val since = if (releasedAt.isNaN()) 0f else now - releasedAt
         val curtain = if (lands) {
@@ -253,7 +274,22 @@ fun PixelPlayerSplash(
             1f - smooth(segment(since, 0f, BareEnd))
         }
         val blend = smooth(segment(now, 0f, 0.5f))
-        if (curtain > 0f) drawRect(lerp(startBackground, scheme.background, blend), alpha = curtain)
+        val slots = landing?.slots
+        val shown = BooleanArray(placed.size) { index ->
+            placeCover(ring, index, now, since, slots?.get(index).takeIf { lands }, lands, center, placed[index])
+        }
+        if (curtain > 0f) {
+            val canvas = drawContext.canvas
+            canvas.save()
+            if (curtain < 1f) {
+                // The landing covers fade by themselves below: a curtain under them would dim them.
+                shown.forEachIndexed { index, visible ->
+                    if (visible) canvas.clipPath(placed[index].outline, ClipOp.Difference)
+                }
+            }
+            drawRect(lerp(startBackground, scheme.background, blend), alpha = curtain)
+            canvas.restore()
+        }
 
         // The mark steps back as the covers leave it.
         val leaving = if (lands) smooth(segment(since, 0f, 0.4f)) else 1f - curtain
@@ -287,9 +323,11 @@ fun PixelPlayerSplash(
             )
         }
 
-        val fade = if (lands) 1f - segment(since, CoversLanded, LandingEnd) else curtain
-        for (index in 0 until OpeningKeep.MAX_COVERS) {
-            drawRingCover(ring, index, now, since, landing?.slots?.get(index).takeIf { lands }, lands, fade, coverPath)
+        // While landing, Home draws the same covers in the collage's own layer (see OpeningFlight).
+        // These copies go with the curtain, so whatever stands in front of the collage, such as the
+        // mini player, comes up in front of the covers as well.
+        for (index in placed.indices) {
+            if (shown[index]) drawCover(ring, index, now, placed[index], curtain)
         }
     }
 }
@@ -328,45 +366,57 @@ private class CoverRing {
     }
 }
 
-private fun DrawScope.drawRingCover(
+/** Where one cover is at a moment of the opening, with its outline in the opening's own space. */
+private class PlacedCover {
+    val outline = Path()
+    var center = Offset.Zero
+    var halfWidth = 0f
+    var halfHeight = 0f
+    var rotation = 0f
+}
+
+/** Works out where cover [index] is; false while it has nothing to show. */
+private fun Density.placeCover(
     ring: CoverRing,
     index: Int,
     now: Float,
     since: Float,
     slot: OpeningSlot?,
     lands: Boolean,
-    fade: Float,
-    path: Path,
-) {
+    middle: Offset,
+    into: PlacedCover,
+): Boolean {
     val born = ring.born[index]
-    if (born.isNaN() || fade <= 0f) return
+    if (born.isNaN()) return false
     val appear = springAt(now - born, stiffness = 170f, damping = 0.62f)
     // A cover without a place in the collage goes back behind the mark.
     val stays = if (lands && slot == null) 1f - smooth(segment(since, 0f, 0.3f)) else 1f
     val ringHalf = RingCoverHalf.toPx() * appear.coerceAtLeast(0f) * stays
-    if (ringHalf < 1f) return
+    if (ringHalf < 1f) return false
 
     val angle = index / ring.places * FULL_TURN + now * 1.25f - FULL_TURN / 4f
     val away = RingRadius.toPx() * appear * stays
-    var x = center.x + cos(angle) * away
-    var y = center.y + sin(angle) * away
-    var halfWidth = ringHalf
-    var halfHeight = ringHalf
-    var rotation = 0f
+    var x = middle.x + cos(angle) * away
+    var y = middle.y + sin(angle) * away
+    into.halfWidth = ringHalf
+    into.halfHeight = ringHalf
+    into.rotation = 0f
     var flight = 0f
     if (slot != null) {
         flight = springAt(since - index * FlightStagger, stiffness = 120f, damping = 0.84f)
         val lift = sin(flight.coerceIn(0f, 1f) * PI.toFloat()) * 34.dp.toPx()
         x = mix(x, slot.center.x, flight)
         y = mix(y, slot.center.y, flight) - lift
-        halfWidth = mix(ringHalf, slot.size.width / 2f, flight)
-        halfHeight = mix(ringHalf, slot.size.height / 2f, flight)
-        rotation = slot.rotation * flight
+        into.halfWidth = mix(ringHalf, slot.size.width / 2f, flight)
+        into.halfHeight = mix(ringHalf, slot.size.height / 2f, flight)
+        into.rotation = slot.rotation * flight
     }
+    into.center = Offset(x, y)
 
     val soft = RingShapes[index % RingShapes.size].radii
     val turned = now * 0.45f * (if (index % 2 == 0) 1f else -1f) / FULL_TURN
-    path.rewind()
+    val tilt = into.rotation / 360f * FULL_TURN
+    into.outline.rewind()
     for (i in 0 until OUTLINE_POINTS) {
         val share = i.toFloat() / OUTLINE_POINTS
         var at = (share - turned) % 1f
@@ -375,24 +425,30 @@ private fun DrawScope.drawRingCover(
         val from = floor(place).toInt() % soft.size
         val reach = mix(soft[from], soft[(from + 1) % soft.size], place - floor(place)) * ringHalf
         val radius = if (slot == null) reach else mix(reach, slot.radii[i], flight)
-        val direction = share * FULL_TURN
-        val px = sin(direction) * radius
-        val py = -cos(direction) * radius
-        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        val direction = share * FULL_TURN + tilt
+        val px = x + sin(direction) * radius
+        val py = y - cos(direction) * radius
+        if (i == 0) into.outline.moveTo(px, py) else into.outline.lineTo(px, py)
     }
-    path.close()
+    into.outline.close()
+    return true
+}
 
-    withTransform({
-        translate(x, y)
-        rotate(rotation, pivot = Offset.Zero)
-    }) {
-        clipPath(path) {
+private fun DrawScope.drawCover(ring: CoverRing, index: Int, now: Float, cover: PlacedCover, alpha: Float) {
+    if (alpha <= 0f) return
+    clipPath(cover.outline) {
+        withTransform({
+            translate(cover.center.x, cover.center.y)
+            rotate(cover.rotation, pivot = Offset.Zero)
+        }) {
             val live = ring.live[index]
             val sharpened = ring.sharpened[index]
             val sharp = if (live == null || sharpened.isNaN()) 0f else segment(now, sharpened, sharpened + 0.25f)
             val kept = ring.kept.getOrNull(index)
-            if (kept != null && sharp < 1f) drawCropped(kept, halfWidth, halfHeight, fade)
-            if (live != null) drawCropped(live, halfWidth, halfHeight, if (kept == null) fade else fade * sharp)
+            if (kept != null && sharp < 1f) drawCropped(kept, cover.halfWidth, cover.halfHeight, alpha)
+            if (live != null) {
+                drawCropped(live, cover.halfWidth, cover.halfHeight, if (kept == null) alpha else alpha * sharp)
+            }
         }
     }
 }

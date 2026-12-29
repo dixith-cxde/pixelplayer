@@ -16,16 +16,20 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.model.Song
-import com.lostf1sh.pixelplayeross.presentation.components.DetailSongsSummary
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
+import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
+import com.lostf1sh.pixelplayeross.utils.formatSongCount
 
 /** Likes every song of the collection, or takes them all back once all of them are liked. */
 @Composable
@@ -76,6 +80,33 @@ fun CollectionSummaryRow(
             Text(stringResource(R.string.detail_hero_shuffle), modifier = Modifier.padding(start = 8.dp))
         }
     }
+}
+
+/**
+ * "12 songs · 48 min" line introducing the track list. It sits above the first song so the
+ * size of the collection is visible without scrolling to the end.
+ */
+@Composable
+private fun DetailSongsSummary(
+    songCount: Int,
+    durationMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val totalMinutes = (durationMs / 60_000L).toInt()
+    val duration = when {
+        durationMs <= 0L -> null
+        totalMinutes >= 60 -> stringResource(R.string.detail_hero_duration_hours, totalMinutes / 60, totalMinutes % 60)
+        else -> stringResource(R.string.detail_hero_duration_minutes, totalMinutes.coerceAtLeast(1))
+    }
+    Text(
+        text = listOfNotNull(formatSongCount(songCount), duration).joinToString(" · "),
+        style = MaterialTheme.typography.titleSmall.copy(fontFamily = RoundedSans),
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
 }
 
 fun shareText(context: Context, text: String) {

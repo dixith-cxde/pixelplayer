@@ -61,6 +61,8 @@ fun SmartImage(
     alpha: Float = 1f,
     placeholderModel: Any? = null,
     placeHolderBackgroundColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    /** Cuts bars baked into the picture, for covers that must fill a large shape. */
+    trimBars: Boolean = false,
     onState: ((AsyncImagePainter.State) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -100,11 +102,13 @@ fun SmartImage(
         useDiskCache,
         useMemoryCache,
         allowHardware,
-        requestTargetSize
+        requestTargetSize,
+        trimBars
     ) {
         if (artworkModel is ImageRequest) {
             artworkModel.newBuilder(context)
                 .size(requestTargetSize)
+                .apply { if (trimBars) transformations(TrimBarsTransformation) }
                 .build()
         } else {
             ImageRequest.Builder(context)
@@ -120,6 +124,7 @@ fun SmartImage(
                 .memoryCachePolicy(if (useMemoryCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
                 .allowHardware(allowHardware)
                 .size(requestTargetSize)
+                .apply { if (trimBars) transformations(TrimBarsTransformation) }
                 .build()
         }
     }

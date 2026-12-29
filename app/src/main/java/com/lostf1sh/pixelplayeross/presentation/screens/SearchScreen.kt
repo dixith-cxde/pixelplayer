@@ -1489,7 +1489,8 @@ fun SearchResultsList(
                                 SearchResultArtistItem(
                                     artist = item.artist,
                                     onPlayClick = onPlayClick,
-                                    onOpenClick = onOpenClick
+                                    onOpenClick = onOpenClick,
+                                    flightKey = artistFlightKey(item.artist.id)
                                 )
                             }
 

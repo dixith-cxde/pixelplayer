@@ -1,24 +1,26 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
 import com.lostf1sh.pixelplayeross.presentation.components.rememberSwipeToQueue
-import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
+import com.lostf1sh.pixelplayeross.presentation.components.hero.CollectionHeroPage
+import com.lostf1sh.pixelplayeross.presentation.components.hero.CollectionSummaryRow
+import com.lostf1sh.pixelplayeross.presentation.components.hero.FavoriteAllPill
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroBarHeight
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroMenuButton
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroPill
+import com.lostf1sh.pixelplayeross.presentation.components.hero.collectionQueueItems
+import com.lostf1sh.pixelplayeross.presentation.utils.GenreIconProvider
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafelyReplacing
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,29 +28,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
@@ -56,14 +47,11 @@ import androidx.navigation.NavHostController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.lostf1sh.pixelplayeross.R
-import com.lostf1sh.pixelplayeross.data.model.Artist
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.data.offline.CloudOfflineRepository
 import com.lostf1sh.pixelplayeross.data.preferences.AlbumArtPaletteStyle
 import com.lostf1sh.pixelplayeross.presentation.components.AutoScrollingTextOnDemand
 import com.lostf1sh.pixelplayeross.presentation.components.EditMultipleSongsSheet
-import com.lostf1sh.pixelplayeross.presentation.components.ExpressiveTopBarContent
-import com.lostf1sh.pixelplayeross.presentation.components.ExpressiveScrollBar
 import com.lostf1sh.pixelplayeross.presentation.components.GenreSortBottomSheet
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
 import com.lostf1sh.pixelplayeross.presentation.components.MultiSelectionBottomSheet
@@ -82,22 +70,16 @@ import com.lostf1sh.pixelplayeross.presentation.viewmodel.CloudDownloadsViewMode
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.GenreDetailListItem
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.GenreDetailViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.SortOption
-import com.lostf1sh.pixelplayeross.presentation.viewmodel.SectionData
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.AlbumData
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.StablePlayerState
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.UNKNOWN_GENRE_ID
 import com.lostf1sh.pixelplayeross.ui.theme.LocalPixelPlayerDarkTheme
-import com.lostf1sh.pixelplayeross.ui.theme.LocalShowScrollbar
 import com.lostf1sh.pixelplayeross.utils.GenreParser
-import com.lostf1sh.pixelplayeross.utils.formatDuration
 import com.lostf1sh.pixelplayeross.utils.formatSongCount
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
-import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource
 import kotlinx.collections.immutable.toImmutableList
 
@@ -183,82 +165,12 @@ fun GenreDetailScreen(
     val density = LocalDensity.current
     val darkMode = LocalPixelPlayerDarkTheme.current
 
-    val coroutineScope = rememberCoroutineScope()
     val lazyListState = rememberLazyListState()
 
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val minTopBarHeight = 58.dp + statusBarHeight
-    val maxTopBarHeight = 200.dp
-    val minTopBarHeightPx = with(density) { minTopBarHeight.toPx() }
-    val maxTopBarHeightPx = with(density) { maxTopBarHeight.toPx() }
-
-    val topBarHeight = remember { Animatable(maxTopBarHeightPx) }
-    // The status-bar inset can change without recreating the activity (rotation, window
-    // resize; MainActivity handles orientation|screenSize itself). Clamp the bar's height
-    // into the new range so the collapsed bar never sits under the status bar.
-    LaunchedEffect(minTopBarHeightPx, maxTopBarHeightPx) {
-        val clamped = topBarHeight.value.coerceIn(minTopBarHeightPx, maxTopBarHeightPx)
-        if (clamped != topBarHeight.value) topBarHeight.snapTo(clamped)
-    }
-    val collapseFraction by remember(minTopBarHeightPx, maxTopBarHeightPx) {
-        derivedStateOf {
-            1f - ((topBarHeight.value - minTopBarHeightPx) / (maxTopBarHeightPx - minTopBarHeightPx)).coerceIn(0f, 1f)
-        }
-    }
-    val isScrollbarEnabled = LocalShowScrollbar.current
-    val showScrollBar by remember(isScrollbarEnabled) {
-        derivedStateOf {
-            isScrollbarEnabled &&
-            collapseFraction > 0.95f &&
-                (lazyListState.canScrollForward || lazyListState.canScrollBackward)
-        }
-    }
-
-    val nestedScrollConnection = remember(minTopBarHeightPx, maxTopBarHeightPx) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val delta = available.y
-                val isScrollingDown = delta < 0
-
-                if (!isScrollingDown && (lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0)) {
-                    return Offset.Zero
-                }
-
-                val previousHeight = topBarHeight.value
-                val newHeight = (previousHeight + delta).coerceIn(minTopBarHeightPx, maxTopBarHeightPx)
-                val consumed = newHeight - previousHeight
-
-                if (consumed.roundToInt() != 0) {
-                    coroutineScope.launch { topBarHeight.snapTo(newHeight) }
-                }
-
-                val canConsumeScroll = !(isScrollingDown && newHeight == minTopBarHeightPx)
-                return if (canConsumeScroll) Offset(0f, consumed) else Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                val currentHeight = topBarHeight.value
-                if (currentHeight > minTopBarHeightPx && currentHeight < maxTopBarHeightPx) {
-                    val targetHeight = if (available.y > 500f) {
-                        maxTopBarHeightPx
-                    } else if (available.y < -500f) {
-                        minTopBarHeightPx
-                    } else {
-                        if (currentHeight > (minTopBarHeightPx + maxTopBarHeightPx) / 2) maxTopBarHeightPx else minTopBarHeightPx
-                    }
-                    
-                    coroutineScope.launch {
-                        topBarHeight.animateTo(
-                            targetValue = targetHeight,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow) 
-                        )
-                    }
-                }
-                return super.onPostFling(consumed, available)
-            }
-        }
-    }
+    // The bar of the scrolled page always covers this much of the list's top.
+    val barHeight = statusBarHeight + HeroBarHeight
 
     val defaultContainer = MaterialTheme.colorScheme.surfaceVariant
     val defaultOnContainer = MaterialTheme.colorScheme.onSurfaceVariant
@@ -295,9 +207,9 @@ fun GenreDetailScreen(
     val genreShuffleLabel = stringResource(R.string.presentation_batch_b_genre_shuffle_label, genreDisplayName)
     val genreFastScrollLabelProvider = remember(uiState.flattenedItems, uiState.sortOption) {
         { index: Int ->
-            genreFastScrollLabel(
+            if (index < GENRE_ITEMS_BEFORE_LIST) null else genreFastScrollLabel(
                 items = uiState.flattenedItems,
-                index = index,
+                index = index - GENRE_ITEMS_BEFORE_LIST,
                 sortOption = uiState.sortOption
             )
         }
@@ -342,10 +254,8 @@ fun GenreDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .nestedScroll(nestedScrollConnection)
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
             val displayItems = if (isTransitionFinished || uiState.flattenedItems.size < 20) {
                 uiState.flattenedItems
             } else {
@@ -353,23 +263,48 @@ fun GenreDetailScreen(
             }
             // Headers, spacers and dividers share the list with the songs but are not selectable.
             val dragSelectSongAt: (Int) -> Song? = remember(displayItems) {
-                { index -> (displayItems.getOrNull(index) as? GenreDetailListItem.SongItem)?.song }
+                { index -> (displayItems.getOrNull(index - GENRE_ITEMS_BEFORE_LIST) as? GenreDetailListItem.SongItem)?.song }
             }
 
-            LazyColumn(
-                state = lazyListState,
-                contentPadding = PaddingValues(
-                    top = minTopBarHeight + 8.dp,
-                    start = 8.dp,
-                    end = if (showScrollBar) 24.dp else 8.dp,
-                    bottom = fabBottomPadding + 148.dp
-                ),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .offset {
-                        val extraHeight = (topBarHeight.value - minTopBarHeightPx).roundToInt()
-                        IntOffset(0, extraHeight)
+            val songIds = remember(uiState.sortedSongs) { uiState.sortedSongs.mapTo(HashSet()) { it.id } }
+            val isCurrentGenre = stablePlayerState.currentSong?.id in songIds
+            CollectionHeroPage(
+                title = genreDisplayName,
+                supporting = null,
+                meta = null,
+                art = {
+                    GenreHeroArt(
+                        icon = GenreIconProvider.getGenreImageResource(genreDisplayName, customGenreIcons),
+                        containerColor = startColor,
+                        contentColor = contentColor
+                    )
+                },
+                playing = isCurrentGenre && stablePlayerState.isPlaying,
+                canPlay = uiState.sortedSongs.isNotEmpty() && !isSelectionMode,
+                onPlay = {
+                    if (isCurrentGenre) playerViewModel.playPause()
+                    else uiState.sortedSongs.firstOrNull()?.let {
+                        playerViewModel.showAndPlaySong(it, uiState.sortedSongs, genreDisplayName)
                     }
+                },
+                onBack = { navController.popBackStack() },
+                listState = lazyListState,
+                bottomPadding = PaddingValues(bottom = fabBottomPadding + 148.dp),
+                scrollLabel = genreFastScrollLabelProvider,
+                topActions = { HeroMenuButton(collectionQueueItems(uiState.sortedSongs, playerViewModel)) },
+                pills = {
+                    HeroPill(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.detail_hero_add_to_playlist),
+                        enabled = uiState.sortedSongs.isNotEmpty(),
+                        onClick = {
+                            playlistSheetSongs = uiState.sortedSongs.toImmutableList()
+                            showPlaylistBottomSheet = true
+                        }
+                    )
+                    FavoriteAllPill(uiState.sortedSongs, favoriteSongIds, playerViewModel)
+                },
+                listModifier = Modifier
                     .dragToSelect(
                         state = dragSelectState,
                         listState = lazyListState,
@@ -377,8 +312,7 @@ fun GenreDetailScreen(
                         itemKey = Song::id,
                         selectedKeys = currentSelectedSongIds,
                         onSelectionChange = onSongDragSelectionChange,
-                        // The collapsed top bar always covers this much of the list's top.
-                        topInset = minTopBarHeight,
+                        topInset = barHeight,
                         bottomInset = when {
                             isSelectionMode -> selectionActionsOverlayHeight
                             isMiniPlayerVisible -> systemNavBarInset + MiniPlayerHeight
@@ -386,11 +320,26 @@ fun GenreDetailScreen(
                         }
                     )
             ) {
+                // Always there, see GENRE_ITEMS_BEFORE_LIST.
+                item(key = "genre_summary", contentType = "genre_summary") {
+                    CollectionSummaryRow(
+                        songCount = uiState.sortedSongs.size,
+                        durationMs = remember(uiState.sortedSongs) { uiState.sortedSongs.sumOf { it.duration } },
+                        onShuffle = {
+                            playerViewModel.playSongsShuffled(
+                                songsToPlay = uiState.sortedSongs,
+                                queueName = genreShuffleLabel,
+                                startAtZero = true
+                            )
+                        }
+                    )
+                }
                 items(
                     items = displayItems,
                     key = { it.key },
                     contentType = { it::class }
                 ) { item ->
+                    Box(Modifier.padding(horizontal = 8.dp)) {
                     when (item) {
                         is GenreDetailListItem.ArtistHeader -> {
                             GenreArtistHeader(item.artistName, item.artistImageUrl)
@@ -444,39 +393,16 @@ fun GenreDetailScreen(
                             }
                         }
                     }
+                    }
                 }
             }
-
-            if (showScrollBar) {
-                ExpressiveScrollBar(
-                    listState = lazyListState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(
-                            top = minTopBarHeight + 12.dp,
-                            bottom = fabBottomPadding + 112.dp
-                        ),
-                    dragLabelProvider = genreFastScrollLabelProvider
-                )
-            }
-
-            GenreCollapsibleTopBar(
-                title = genreDisplayName,
-                collapseFraction = collapseFraction,
-                headerHeight = currentTopBarHeightDp,
-                onBackPressed = { navController.popBackStack() },
-                startColor = startColor,
-                contentColor = contentColor,
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                collapsedContentColor = MaterialTheme.colorScheme.onSurface
-            )
 
             SelectionCountPill(
                 selectedCount = selectedSongs.size,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .zIndex(6f)
-                    .padding(top = minTopBarHeight + 24.dp)
+                    .padding(top = barHeight + 24.dp)
             )
 
             if (isSelectionMode) {
@@ -829,77 +755,24 @@ private fun GenreDetailListItem.fastScrollLabel(sortOption: SortOption): String?
         }
     }
 
+/** The hero and the summary row, which come before the songs in the list. */
+private const val GENRE_ITEMS_BEFORE_LIST = 2
+
+/** A genre has no picture of its own, so its icon stands large on its colour. */
 @Composable
-fun GenreCollapsibleTopBar(
-    title: String,
-    collapseFraction: Float,
-    headerHeight: Dp,
-    onBackPressed: () -> Unit,
-    startColor: Color,
-    containerColor: Color,
-    contentColor: Color,
-    collapsedContentColor: Color
-) {
-    val solidAlpha = (collapseFraction * 2f).coerceIn(0f, 1f)
-    val animatedContentColor = androidx.compose.ui.graphics.lerp(
-        start = contentColor,
-        stop = collapsedContentColor,
-        fraction = solidAlpha
-    )
-
-    val gradientAlpha = 0.8f * (1f - solidAlpha)
-    
-    val verticalGradient = remember(startColor, gradientAlpha) {
-        Brush.verticalGradient(
-            colors = listOf(
-                startColor.copy(alpha = gradientAlpha),
-                startColor.copy(alpha = 0f)
-            )
-        )
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(headerHeight)
-            .zIndex(5f)
+private fun GenreHeroArt(icon: Any, containerColor: Color, contentColor: Color) {
+    BoxWithConstraints(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.fillMaxSize().background(containerColor)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(containerColor.copy(alpha = solidAlpha)) 
+        SmartImage(
+            model = icon,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            targetSize = coil.size.Size(720, 720),
+            colorFilter = ColorFilter.tint(contentColor),
+            modifier = Modifier.size(maxWidth * 0.5f)
         )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(verticalGradient)
-        )
-
-        Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-             FilledIconButton(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 12.dp, top = 4.dp)
-                    .zIndex(10f),
-                onClick = onBackPressed,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = animatedContentColor.copy(alpha = 0.1f),
-                    contentColor = animatedContentColor
-                )
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.auth_cd_back), tint = animatedContentColor)
-            }
-
-            ExpressiveTopBarContent(
-                title = title,
-                collapseFraction = collapseFraction,
-                modifier = Modifier.fillMaxSize(),
-                collapsedTitleStartPadding = 68.dp,
-                expandedTitleStartPadding = 20.dp,
-                maxLines = 1,
-                contentColor = animatedContentColor
-            )
-        }
     }
 }
 

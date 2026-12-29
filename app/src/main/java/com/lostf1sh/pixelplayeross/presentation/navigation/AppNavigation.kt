@@ -480,7 +480,7 @@ fun AppNavigation(
             composable(
                 route = Screen.ArtistDetail.route,
                 arguments = listOf(navArgument("artistId") { type = NavType.StringType }),
-                enterTransition = { enterTransition() },
+                enterTransition = { heroEnterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },
                 popExitTransition = { popExitTransition() },
@@ -701,7 +701,7 @@ fun AppNavigation(
             }
             composable(
                 Screen.YouTubeArtist.route,
-                enterTransition = { enterTransition() },
+                enterTransition = { heroEnterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },
                 popExitTransition = { popExitTransition() },
@@ -715,7 +715,7 @@ fun AppNavigation(
             }
             composable(
                 Screen.YouTubePlaylist.route,
-                enterTransition = { enterTransition() },
+                enterTransition = { heroEnterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },
                 popExitTransition = { popExitTransition() },

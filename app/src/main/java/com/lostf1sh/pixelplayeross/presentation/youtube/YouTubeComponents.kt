@@ -33,6 +33,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverSource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -214,7 +216,7 @@ fun YtAlbumCarousel(albums: List<YtAlbum>, onClick: (YtAlbum) -> Unit) {
     PressBounceGroup {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(albums, key = { it.browseId }) { album ->
-                YtCard(album.title, album.subtitle, album.thumbnail, onClick = { onClick(album) })
+                YtCard(album.title, album.subtitle, album.thumbnail, flightKey = album.browseId, onClick = { onClick(album) })
             }
         }
     }
@@ -225,7 +227,7 @@ fun YtArtistCarousel(artists: List<YtArtist>, onClick: (YtArtist) -> Unit) {
     PressBounceGroup {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(artists, key = { it.browseId }) { artist ->
-                YtCard(artist.name, null, artist.thumbnail, circular = true, onClick = { onClick(artist) })
+                YtCard(artist.name, null, artist.thumbnail, circular = true, flightKey = artist.browseId, onClick = { onClick(artist) })
             }
         }
     }
@@ -238,14 +240,24 @@ private fun YtCard(
     subtitle: String?,
     thumbnail: String?,
     circular: Boolean = false,
+    /** The page [onClick] opens, so the picture can fly there. */
+    flightKey: String? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val picture = remember { HeroCoverSource() }
+    val corner = with(LocalDensity.current) { 12.dp.toPx() }
     com.lostf1sh.pixelplayeross.presentation.components.HomeSongCard(
         title = title,
         subtitle = subtitle,
         artModel = thumbnail,
-        onClick = onClick,
+        onArtPlaced = if (flightKey == null) null else picture::placed,
+        onClick = {
+            if (flightKey != null) {
+                if (circular) picture.start(flightKey, thumbnail, title) else picture.start(flightKey, thumbnail, title, corner)
+            }
+            onClick()
+        },
         onLongClick = onLongClick,
         circularArt = circular,
     )

@@ -27,10 +27,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import coil.size.Size
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.motion.stageOutline
@@ -59,10 +61,14 @@ fun SongHeroHeader(
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(artHeight)) {
             val outline = remember { Path() }
+            val screenWidth = LocalWindowInfo.current.containerSize.width
+            val coverSize = remember(screenWidth) { Size(screenWidth, screenWidth) }
             SmartImage(
                 model = artwork,
                 contentDescription = stringResource(R.string.widget_album_art),
                 contentScale = ContentScale.Crop,
+                targetSize = coverSize,
+                trimBars = true,
                 modifier = Modifier.fillMaxSize().drawWithContent {
                     val radius = ButtonRadius.toPx()
                     val fromEnd = radius + ButtonMargin.toPx()

@@ -12,7 +12,9 @@ import coil.size.Size
 import com.lostf1sh.pixelplayeross.data.image.withNavidromeCoverSize
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.presentation.components.albumArtMemoryCacheKey
+import com.lostf1sh.pixelplayeross.presentation.components.TrimBarsTransformation
 import com.lostf1sh.pixelplayeross.presentation.components.safeAlbumArtTargetSize
+import com.lostf1sh.pixelplayeross.presentation.components.trimmedAlbumArtCacheKey
 import com.lostf1sh.pixelplayeross.utils.LocalArtworkUri
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -83,10 +85,11 @@ fun PrefetchAlbumNeighbors(
                 indices.forEach { idx ->
                     queue[idx].albumArtUriString?.withNavidromeCoverSize(navidromeCoverSizePx)?.let { uri ->
                         val diskPolicy = if (LocalArtworkUri.isLocalArtworkUri(uri)) coil.request.CachePolicy.DISABLED else coil.request.CachePolicy.ENABLED
-                        val memoryCacheKey = albumArtMemoryCacheKey(uri, requestTargetSize)
+                        val memoryCacheKey = trimmedAlbumArtCacheKey(uri, requestTargetSize)
                         val req = coil.request.ImageRequest.Builder(context)
                             .data(uri)
                             .size(requestTargetSize)
+                            .transformations(TrimBarsTransformation)
                             .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
                             .apply {
                                 if (memoryCacheKey != null) {

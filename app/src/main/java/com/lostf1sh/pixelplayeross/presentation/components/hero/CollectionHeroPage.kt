@@ -86,7 +86,9 @@ import com.lostf1sh.pixelplayeross.ui.theme.PixelPlayerStatusBarStyle
 import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 import kotlin.math.min
 
-private val BarHeight = 60.dp
+/** The bar left at the top of a hero page once it has scrolled, below the status bar. */
+val HeroBarHeight = 60.dp
+private val BarHeight = HeroBarHeight
 private val BarEdge = 12.dp
 private val DockedCover = 44.dp
 private val DockedButtonRadius = 22.dp
@@ -166,6 +168,10 @@ fun CollectionHeroPage(
     bottomPadding: PaddingValues = PaddingValues(),
     /** Matches the [HeroCoverOrigin] the tapped cover left, so it can fly from there. */
     flightKey: String? = null,
+    /** For gestures over the whole list, such as selecting by dragging. */
+    listModifier: Modifier = Modifier,
+    /** Names the place in the list while the scrollbar is dragged; index 0 is the hero. */
+    scrollLabel: ((Int) -> String?)? = null,
     topActions: @Composable RowScope.() -> Unit = {},
     pills: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit,
@@ -229,7 +235,7 @@ fun CollectionHeroPage(
             state = listState,
             flingBehavior = rememberGlideBounceFlingBehavior(),
             contentPadding = bottomPadding,
-            modifier = Modifier.fillMaxSize().elasticScrollBounce(overscroll),
+            modifier = Modifier.fillMaxSize().elasticScrollBounce(overscroll).then(listModifier),
         ) {
             item(key = "collection_hero", contentType = "collection_hero") {
                 HeroWords(
@@ -250,6 +256,7 @@ fun CollectionHeroPage(
         if (LocalShowScrollbar.current && barSolid) {
             ExpressiveScrollBar(
                 listState = listState,
+                dragLabelProvider = scrollLabel,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(top = statusBar + BarHeight + 8.dp, bottom = bottomPadding.calculateBottomPadding()),

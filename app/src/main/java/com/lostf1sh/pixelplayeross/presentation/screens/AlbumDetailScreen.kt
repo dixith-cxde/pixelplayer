@@ -217,6 +217,7 @@ fun AlbumDetailScreen(
                             targetSize = coverSize,
                             allowHardware = true,
                             crossfadeDurationMillis = 0,
+                            trimBars = true,
                             onState = { if (it is AsyncImagePainter.State.Success) headerArtworkLoaded = true },
                             modifier = Modifier.fillMaxSize()
                         )

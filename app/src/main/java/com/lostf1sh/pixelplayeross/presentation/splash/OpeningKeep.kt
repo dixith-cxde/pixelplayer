@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.drawable.toBitmap
@@ -115,6 +116,14 @@ class OpeningSlot(
     val radii: FloatArray,
 )
 
+/**
+ * Draws a cover on its way to [OpeningSlot], in the opening's space. The collage calls it, so the
+ * cover flies in the collage's own layer.
+ */
+fun interface OpeningFlight {
+    fun DrawScope.drawCover(index: Int, slot: OpeningSlot)
+}
+
 /** Lets the Your Mix collage tell the opening where its covers belong. */
 @Stable
 class OpeningLanding(playing: Boolean) {
@@ -125,6 +134,9 @@ class OpeningLanding(playing: Boolean) {
 
     /** The opening still holds the covers: the collage leaves their places empty. */
     var holdsCovers by mutableStateOf(playing)
+
+    /** Set from the moment the covers leave the ring until they have settled in the collage. */
+    var flight by mutableStateOf<OpeningFlight?>(null)
 
     fun report(
         index: Int,

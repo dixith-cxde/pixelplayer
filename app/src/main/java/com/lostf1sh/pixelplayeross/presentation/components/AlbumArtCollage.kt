@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.layout.ContentScale
@@ -162,7 +164,8 @@ fun AlbumArtCollage(
 
 /**
  * Tells the opening where this cover rests, and leaves its place empty until the opening has
- * landed it there.
+ * landed it there. The landing itself is drawn from here, so the cover passes behind everything
+ * that stands in front of the collage.
  */
 @Composable
 private fun Modifier.openingSlot(index: Int, config: Config, artwork: String?): Modifier {
@@ -180,6 +183,15 @@ private fun Modifier.openingSlot(index: Int, config: Config, artwork: String?): 
                 artwork = artwork,
                 density = density,
             )
+        }
+        .drawWithContent {
+            drawContent()
+            val flight = landing.flight ?: return@drawWithContent
+            val slot = landing.slots[index] ?: return@drawWithContent
+            // From the opening's space to this cover's.
+            translate(size.width / 2f - slot.center.x, size.height / 2f - slot.center.y) {
+                with(flight) { drawCover(index, slot) }
+            }
         }
         .graphicsLayer { alpha = if (landing.holdsCovers) 0f else 1f }
 }

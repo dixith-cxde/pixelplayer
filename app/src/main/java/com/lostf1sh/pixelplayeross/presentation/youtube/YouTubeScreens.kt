@@ -1,6 +1,5 @@
 package com.lostf1sh.pixelplayeross.presentation.youtube
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,23 +9,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -54,6 +46,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.geometry.Rect
+import com.lostf1sh.pixelplayeross.presentation.components.TrimBarsTransformation
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroMenuItem
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverOrigin
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.model.Artist
 import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
@@ -61,9 +59,7 @@ import com.lostf1sh.pixelplayeross.data.youtube.YtAlbum
 import com.lostf1sh.pixelplayeross.data.youtube.YtArtist
 import com.lostf1sh.pixelplayeross.data.youtube.YtSearchPage
 import com.lostf1sh.pixelplayeross.data.youtube.YtSong
-import com.lostf1sh.pixelplayeross.presentation.components.PRESS_GROW_CARD
 import com.lostf1sh.pixelplayeross.presentation.components.PlaylistBottomSheet
-import com.lostf1sh.pixelplayeross.presentation.components.PressBounceGroup
 import com.lostf1sh.pixelplayeross.presentation.components.hero.CollectionHeroPage
 import com.lostf1sh.pixelplayeross.presentation.components.hero.CollectionSummaryRow
 import com.lostf1sh.pixelplayeross.presentation.components.hero.FavoriteAllPill
@@ -73,7 +69,6 @@ import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroMenuButton
 import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroPill
 import com.lostf1sh.pixelplayeross.presentation.components.hero.collectionQueueItems
 import com.lostf1sh.pixelplayeross.presentation.components.hero.shareText
-import com.lostf1sh.pixelplayeross.presentation.components.pressBounce
 import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.screens.search.components.SearchAlbumCard
@@ -162,6 +157,7 @@ fun LazyListScope.youTubeArtistRows(artists: List<YtArtist>, slot: YouTubeSearch
                 artist = remember(artist) { Artist(id = -1L, name = artist.name, songCount = 0, imageUrl = artist.thumbnail) },
                 subtitle = stringResource(R.string.youtube_source_name),
                 onOpenClick = { slot.actions.onArtist(artist.browseId) },
+                flightKey = artist.browseId,
                 onPlayClick = { slot.onPlayArtist(artist) },
             )
         }
@@ -405,17 +401,7 @@ private fun YtCollectionScreen(
         return
     }
 
-    val dark = LocalPixelPlayerDarkTheme.current
-    val schemes by remember(art) {
-        art?.let { playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(it, eager = false) } ?: flowOf(null)
-    }.collectAsStateWithLifecycle(initialValue = null)
-    LaunchedEffect(art) { art?.let(playerViewModel.themeStateHolder::ensureAlbumColorScheme) }
-
-    MaterialTheme(
-        colorScheme = schemes?.let { if (dark) it.dark else it.light } ?: MaterialTheme.colorScheme,
-        typography = MaterialTheme.typography,
-        shapes = MaterialTheme.shapes,
-    ) {
+    YtArtTheme(art, playerViewModel) {
         val context = LocalContext.current
         val ytSongs = songs.orEmpty()
         val librarySongs = remember(ytSongs) { ytSongs.map { it.toSong() } }
@@ -434,14 +420,7 @@ private fun YtCollectionScreen(
             onSupportingClick = artistId?.let { id -> { actions.onArtist(id) } },
             meta = meta,
             art = {
-                // The small picture is already in memory; the sharp one replaces it once loaded.
-                AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                AsyncImage(
-                    model = art?.replace(GOOGLE_ART_SIZE, "=w1080-h1080"),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                YtHeroArt(art)
             },
             playing = isCurrent && player.isPlaying,
             canPlay = ytSongs.isNotEmpty(),
@@ -501,6 +480,37 @@ private fun YtCollectionScreen(
     }
 }
 
+/** The picture of a YouTube page. The small one is already in memory; the sharp one replaces it once loaded. */
+@Composable
+private fun YtHeroArt(art: String?) {
+    val context = LocalContext.current
+    val sharp = art?.replace(GOOGLE_ART_SIZE, "=w1080-h1080")
+    listOfNotNull(art, sharp).distinct().forEach { url ->
+        AsyncImage(
+            model = remember(url) { ImageRequest.Builder(context).data(url).transformations(TrimBarsTransformation).build() },
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** Colours [content] after [art]. */
+@Composable
+private fun YtArtTheme(art: String?, playerViewModel: PlayerViewModel, content: @Composable () -> Unit) {
+    val dark = LocalPixelPlayerDarkTheme.current
+    val schemes by remember(art) {
+        art?.let { playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(it, eager = false) } ?: flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(art) { art?.let(playerViewModel.themeStateHolder::ensureAlbumColorScheme) }
+    MaterialTheme(
+        colorScheme = schemes?.let { if (dark) it.dark else it.light } ?: MaterialTheme.colorScheme,
+        typography = MaterialTheme.typography,
+        shapes = MaterialTheme.shapes,
+        content = content,
+    )
+}
+
 @Composable
 fun YouTubeArtistScreen(
     navController: NavController,
@@ -511,32 +521,99 @@ fun YouTubeArtistScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
     val page = state.data
-    YtDetailScaffold(title = page?.artist?.name.orEmpty(), onBack = { navController.popBackStack() }) {
-        if (page == null) {
-            YtLoadingOrError(state.loading, onRetry = viewModel::reload, circular = true)
-            return@YtDetailScaffold
+    val browseId = viewModel.browseId
+    val opener = remember(browseId) { HeroCoverFlightBus.state.activeOrigin?.takeIf { it.key == browseId } }
+    val name = page?.artist?.name?.ifBlank { null } ?: opener?.title.orEmpty()
+    if (page == null && (opener == null || !state.loading)) {
+        YtDetailScaffold(title = name, onBack = { navController.popBackStack() }) {
+            YtLoadingOrError(state.loading, onRetry = viewModel::reload)
         }
-        val actions = rememberYtSongActions(page.topSongs, page.artist.name, playerViewModel, youTubeViewModel, navController)
-        // Play and Shuffle cover every song of the artist once that list has loaded.
-        val headerSongs = allSongs.ifEmpty { page.topSongs }
-        val headerActions = rememberYtSongActions(headerSongs, page.artist.name, playerViewModel, youTubeViewModel, navController)
-        YtSongOptionsHost(actions, playerViewModel, youTubeViewModel)
-        LazyColumn(contentPadding = PaddingValues(bottom = ListBottomPadding), modifier = Modifier.fillMaxSize()) {
-            ytHeader(page.artist.thumbnail, page.artist.name, null, circular = true, headerSongs, page.artist.name, headerActions, playerViewModel, youTubeViewModel)
-            if (page.topSongs.isNotEmpty()) {
-                item {
+        return
+    }
+    val art = page?.artist?.thumbnail ?: opener?.artworkModel as? String
+    val topSongs = page?.topSongs.orEmpty()
+    // Play and Shuffle cover every song of the artist once that list has loaded.
+    val songs = allSongs.ifEmpty { topSongs }
+
+    YtArtTheme(art, playerViewModel) {
+        val context = LocalContext.current
+        val librarySongs = remember(songs) { songs.map { it.toSong() } }
+        val ids = remember(librarySongs) { librarySongs.mapTo(HashSet()) { it.id } }
+        val player by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+        val isCurrent = player.currentSong?.id in ids
+        val actions = rememberYtSongActions(topSongs, name, playerViewModel, youTubeViewModel, navController)
+        val headerActions = rememberYtSongActions(songs, name, playerViewModel, youTubeViewModel, navController)
+        val screen = LocalWindowInfo.current.containerSize
+        val shareUrl = "https://music.youtube.com/channel/$browseId"
+        // The queue looks the songs up later, so they are remembered before they join it.
+        val queueItems = collectionQueueItems(librarySongs, playerViewModel).map { item ->
+            HeroMenuItem(item.label, item.icon) {
+                youTubeViewModel.rememberSongs(songs)
+                item.onClick()
+            }
+        }
+
+        CollectionHeroPage(
+            title = name,
+            supporting = null,
+            meta = null,
+            art = { YtHeroArt(art) },
+            playing = isCurrent && player.isPlaying,
+            canPlay = songs.isNotEmpty(),
+            onPlay = { if (isCurrent) playerViewModel.playPause() else songs.firstOrNull()?.let(headerActions.onPlay) },
+            onBack = { navController.popBackStack() },
+            flightKey = browseId,
+            bottomPadding = PaddingValues(bottom = ListBottomPadding),
+            topActions = {
+                HeroGlassButton(Icons.Rounded.Share, stringResource(R.string.cd_share_all), onClick = { shareText(context, shareUrl) })
+                HeroMenuButton(queueItems)
+            },
+            pills = {
+                HeroPill(
+                    icon = Icons.Rounded.Shuffle,
+                    contentDescription = stringResource(R.string.youtube_shuffle),
+                    enabled = songs.isNotEmpty(),
+                    onClick = {
+                        youTubeViewModel.rememberSongs(songs)
+                        playerViewModel.playSongsShuffled(librarySongs, name, startAtZero = true)
+                    },
+                )
+                HeroPill(
+                    icon = Icons.Rounded.Radio,
+                    contentDescription = stringResource(R.string.youtube_start_radio),
+                    enabled = songs.isNotEmpty(),
+                    onClick = { songs.firstOrNull()?.let(headerActions.onRadio) },
+                )
+            },
+        ) {
+            if (page == null) {
+                item(key = "yt_loading") { Box(Modifier.padding(horizontal = 16.dp)) { SongRowsSkeleton(count = 5) } }
+                return@CollectionHeroPage
+            }
+            if (topSongs.isNotEmpty()) {
+                item(key = "yt_top_songs") {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         YtSectionHeader(stringResource(R.string.youtube_top_songs), Modifier.weight(1f))
                         page.songsPlaylistId?.let { playlistId ->
                             TextButton(
-                                onClick = { navController.navigateSafely(Screen.YouTubePlaylist.createRoute(playlistId)) },
+                                onClick = {
+                                    // The page of all songs opens with this artist's picture in place.
+                                    if (art != null) {
+                                        val side = minOf(screen.width.toFloat(), screen.height * 0.56f)
+                                        val left = (screen.width - side) / 2f
+                                        HeroCoverFlightBus.state.start(
+                                            HeroCoverOrigin(playlistId, art, Rect(left, 0f, left + side, side), 0f, name),
+                                        )
+                                    }
+                                    navController.navigateSafely(Screen.YouTubePlaylist.createRoute(playlistId))
+                                },
                                 modifier = Modifier.padding(end = 8.dp),
                             ) { Text(stringResource(R.string.youtube_see_all)) }
                         }
                     }
                 }
-                itemsIndexed(page.topSongs, key = { _, song -> song.videoId }) { index, song ->
-                    YtSongRow(song, actions, playerViewModel, index, page.topSongs.size, Modifier.padding(horizontal = 16.dp))
+                itemsIndexed(topSongs, key = { _, song -> song.videoId }) { index, song ->
+                    YtSongRow(song, actions, playerViewModel, index, topSongs.size, Modifier.padding(horizontal = 16.dp))
                 }
             }
             if (page.albums.isNotEmpty()) {
@@ -548,77 +625,7 @@ fun YouTubeArtistScreen(
                 item { YtArtistCarousel(page.similarArtists) { actions.onArtist(it.browseId) } }
             }
         }
-    }
-}
-
-private fun LazyListScope.ytHeader(
-    thumbnail: String?,
-    title: String,
-    subtitle: String?,
-    circular: Boolean,
-    songs: List<YtSong>,
-    queueName: String,
-    actions: YtSongActions,
-    playerViewModel: PlayerViewModel,
-    youTubeViewModel: YouTubeViewModel,
-) = item(key = "header") {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-        AsyncImage(
-            model = thumbnail,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(220.dp).clip(if (circular) CircleShape else RoundedCornerShape(28.dp)),
-        )
-        Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp))
-        if (!subtitle.isNullOrBlank()) {
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        val first = songs.firstOrNull()
-        // Play the list, shuffle it, or start a YouTube Music radio from its first song.
-        PressBounceGroup {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-            ) {
-                val playPress = remember { MutableInteractionSource() }
-                val shufflePress = remember { MutableInteractionSource() }
-                val radioPress = remember { MutableInteractionSource() }
-                val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                Button(
-                    onClick = { first?.let(actions.onPlay) },
-                    enabled = first != null,
-                    contentPadding = buttonPadding,
-                    interactionSource = playPress,
-                    modifier = Modifier.weight(1f).pressBounce(playPress, PRESS_GROW_CARD),
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.youtube_play), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
-                }
-                FilledTonalButton(
-                    onClick = {
-                        youTubeViewModel.rememberSongs(songs)
-                        playerViewModel.playSongsShuffled(songs.map { it.toSong() }, queueName, startAtZero = true)
-                    },
-                    enabled = first != null,
-                    contentPadding = buttonPadding,
-                    interactionSource = shufflePress,
-                    modifier = Modifier.weight(1f).pressBounce(shufflePress, PRESS_GROW_CARD),
-                ) {
-                    Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.youtube_shuffle), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
-                }
-                FilledTonalButton(
-                    onClick = { first?.let(actions.onRadio) },
-                    enabled = first != null,
-                    contentPadding = buttonPadding,
-                    interactionSource = radioPress,
-                    modifier = Modifier.weight(1f).pressBounce(radioPress, PRESS_GROW_CARD),
-                ) {
-                    Icon(Icons.Rounded.Radio, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.youtube_radio), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
-                }
-            }
-        }
+        YtSongOptionsHost(actions, playerViewModel, youTubeViewModel)
     }
 }
 
@@ -638,9 +645,9 @@ private fun YtDetailScaffold(title: String, onBack: () -> Unit, content: @Compos
 }
 
 @Composable
-private fun YtLoadingOrError(loading: Boolean, onRetry: () -> Unit, circular: Boolean = false) {
+private fun YtLoadingOrError(loading: Boolean, onRetry: () -> Unit) {
     if (loading) {
-        DetailSkeleton(circular)
+        DetailSkeleton(circular = false)
         return
     }
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(32.dp)) {

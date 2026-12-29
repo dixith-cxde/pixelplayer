@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,6 +57,8 @@ import com.lostf1sh.pixelplayeross.presentation.motion.segment
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+private val SleeveEdge = 16.dp
+
 /** Visual model for one overlapping album sleeve in [SleeveStack]. */
 data class SleeveItem(
     val id: String,
@@ -72,6 +75,8 @@ data class SleeveItem(
  *   auto-scrolls (`460 ms EaseOutCubic`) to reveal the full sleeve plus a peek (`0.8 * closed`)
  *   of the next sleeve. Tapping the already-open sleeve launches the album page with
  *   [HeroCoverOrigin] captured for the shared-element flight!
+ * - When so few albums are found that the stack would not scroll, nothing could bring the tucked
+ *   ones out, so they stand open side by side instead and one tap opens the album page.
  * - **Phone-only, tap-to-open only** (multi-select drag gestures explicitly excluded).
  */
 @Composable
@@ -107,21 +112,24 @@ fun SleeveStack(
     val cornerPx = with(density) { cornerRadius.toPx() }
     val strideClosedPx = (closedPx - overlapPx).coerceAtLeast(24f)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(sleeveHeight + 12.dp),
     ) {
+        val stride = closedWidth - tailOverlap
+        // Less than one more sleeve of scrolling is as good as none.
+        val allOpen = SleeveEdge * 2 + openWidth + stride * (items.size - 1) <= maxWidth + stride
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .horizontalScroll(scrollState)
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(-tailOverlap),
+                .padding(horizontal = SleeveEdge),
+            horizontalArrangement = Arrangement.spacedBy(if (allOpen) 12.dp else -tailOverlap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEachIndexed { index, item ->
-                val isOpen = index == openIndex
+                val isOpen = allOpen || index == openIndex
                 val width by animateDpAsState(
                     targetValue = if (isOpen) openWidth else closedWidth,
                     animationSpec = spring(
@@ -218,7 +226,7 @@ fun SleeveStack(
                     }
                 }
             }
-            Spacer(Modifier.width(closedWidth * 0.8f))
+            if (!allOpen) Spacer(Modifier.width(closedWidth * 0.8f))
         }
     }
 }

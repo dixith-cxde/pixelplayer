@@ -76,12 +76,11 @@ fun OptimizedAlbumArt(
     }
 
     val memoryCacheKey = remember(artworkModel, requestTargetSize) {
-        albumArtMemoryCacheKey(artworkModel, requestTargetSize)
+        trimmedAlbumArtCacheKey(artworkModel, requestTargetSize)
     }
     val placeholderMemoryCacheKey = remember(memoryCacheKey, artworkModel) {
         when (artworkModel) {
             is ImageRequest -> artworkModel.placeholderMemoryCacheKey
-                ?: artworkModel.memoryCacheKey
                 ?: memoryCacheKey?.let { MemoryCache.Key(it) }
             else -> memoryCacheKey?.let { MemoryCache.Key(it) }
         }
@@ -90,9 +89,8 @@ fun OptimizedAlbumArt(
         when (artworkModel) {
             is ImageRequest -> artworkModel.newBuilder(context).apply {
                 size(requestTargetSize)
-                if (artworkModel.memoryCacheKey == null) {
-                    memoryCacheKey(memoryCacheKey)
-                }
+                transformations(TrimBarsTransformation)
+                memoryCacheKey(memoryCacheKey)
                 placeholderMemoryCacheKey(placeholderMemoryCacheKey)
             }.build()
             else -> ImageRequest.Builder(context)
@@ -100,6 +98,7 @@ fun OptimizedAlbumArt(
                 .crossfade(350)
                 .error(R.drawable.ic_music_placeholder)
                 .size(requestTargetSize)
+                .transformations(TrimBarsTransformation)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(if (isStableLocalArtwork) CachePolicy.DISABLED else CachePolicy.ENABLED)
                 .apply {
@@ -228,6 +227,12 @@ internal fun safeAlbumArtTargetSize(targetSize: Size): Size {
     } else {
         targetSize
     }
+}
+
+/** The key of a cover shown without its bars, see [TrimBarsTransformation]. */
+internal fun trimmedAlbumArtCacheKey(model: Any?, targetSize: Size): String? {
+    val key = (model as? ImageRequest)?.memoryCacheKey?.key ?: albumArtMemoryCacheKey(model, targetSize)
+    return key?.let { "${it}_${TrimBarsTransformation.KEY}" }
 }
 
 internal fun albumArtMemoryCacheKey(model: Any?, targetSize: Size): String? {

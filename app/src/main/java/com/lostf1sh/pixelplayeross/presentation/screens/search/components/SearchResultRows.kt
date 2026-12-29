@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -58,6 +60,7 @@ import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImageListTargetSize
 import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverFlightBus
 import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverOrigin
+import com.lostf1sh.pixelplayeross.presentation.components.hero.HeroCoverSource
 import com.lostf1sh.pixelplayeross.ui.theme.ShapeCache
 import com.lostf1sh.pixelplayeross.utils.formatSongCount
 import kotlinx.collections.immutable.ImmutableList
@@ -138,8 +141,11 @@ fun SearchResultArtistItem(
     artist: Artist,
     onOpenClick: () -> Unit,
     onPlayClick: () -> Unit,
-    subtitle: String = formatSongCount(artist.songCount)
+    subtitle: String = formatSongCount(artist.songCount),
+    /** The page [onOpenClick] opens, so the artist's picture can fly there. */
+    flightKey: String? = null
 ) {
+    val picture = remember { HeroCoverSource() }
     val itemShape = remember {
         AbsoluteSmoothCornerShape(
             cornerRadiusTL = 26.dp,
@@ -154,7 +160,10 @@ fun SearchResultArtistItem(
     }
 
     Card(
-        onClick = onOpenClick,
+        onClick = {
+            if (flightKey != null) picture.start(flightKey, artist.effectiveImageUrl?.takeIf { it.isNotBlank() }, artist.name)
+            onOpenClick()
+        },
         shape = itemShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -174,6 +183,7 @@ fun SearchResultArtistItem(
                     targetSize = SmartImageListTargetSize,
                     modifier = Modifier
                         .size(56.dp)
+                        .onGloballyPositioned { picture.placed(it.boundsInWindow()) }
                         .clip(ShapeCache.expressiveAvatar)
                 )
             } else {

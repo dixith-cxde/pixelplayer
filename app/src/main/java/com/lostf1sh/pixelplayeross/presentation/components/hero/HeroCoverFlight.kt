@@ -32,6 +32,20 @@ class HeroCoverFlightState {
     }
 }
 
+/** Follows a picture on screen, so that a tap can [start] its flight to the page it opens. */
+class HeroCoverSource {
+    private var rect = Rect.Zero
+
+    fun placed(bounds: Rect) {
+        rect = bounds
+    }
+
+    fun start(key: String, artworkModel: Any?, title: String, cornerPx: Float = rect.width / 2f) {
+        if (rect.isEmpty || artworkModel == null) return
+        HeroCoverFlightBus.state.start(HeroCoverOrigin(key, artworkModel, rect, cornerPx, title))
+    }
+}
+
 /** Hands a tapped cover from the page it was on to the page it opens. */
 object HeroCoverFlightBus {
     val state = HeroCoverFlightState()

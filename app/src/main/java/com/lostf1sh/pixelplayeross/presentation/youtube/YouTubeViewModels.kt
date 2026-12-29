@@ -244,7 +244,7 @@ class YouTubeArtistViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val innerTube: InnerTubeClient,
 ) : ViewModel() {
-    private val browseId: String = checkNotNull(savedStateHandle["browseId"])
+    val browseId: String = checkNotNull(savedStateHandle["browseId"])
     private val _state = MutableStateFlow(YtUiState<YtArtistPage>())
     val state: StateFlow<YtUiState<YtArtistPage>> = _state.asStateFlow()
 
