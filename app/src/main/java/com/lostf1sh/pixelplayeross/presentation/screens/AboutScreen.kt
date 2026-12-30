@@ -194,7 +194,7 @@ fun AboutScreen(
         ProjectLink(
             id = "source",
             title = stringResource(R.string.about_link_source_title),
-            subtitle = stringResource(R.string.about_link_source_subtitle),
+            subtitle = "github.com/${com.lostf1sh.pixelplayeross.BuildConfig.SOURCE_REPO}",
             icon = painterResource(R.drawable.github),
             onClick = { openUrl(context, SourceRepoUrl) },
         ),

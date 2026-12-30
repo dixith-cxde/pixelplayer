@@ -473,7 +473,12 @@ class MusicService : MediaSessionService() {
         serviceScope.launch {
             userPreferencesRepository.youTubeAutoplayFlow.collect { enabled ->
                 youTubeAutoplayEnabled = enabled
-                if (enabled) scheduleAutoplayCheck(delayMs = 0L) else autoplayJob?.cancel()
+                if (enabled) {
+                    autoplayEmptySeed = null
+                    scheduleAutoplayCheck(delayMs = 0L)
+                } else {
+                    autoplayJob?.cancel()
+                }
             }
         }
 

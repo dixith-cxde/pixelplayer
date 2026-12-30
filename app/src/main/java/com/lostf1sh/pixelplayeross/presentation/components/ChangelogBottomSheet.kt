@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.annotation.ArrayRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +17,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MediumExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -28,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -44,8 +51,13 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lostf1sh.pixelplayeross.BuildConfig
 import com.lostf1sh.pixelplayeross.R
+import com.lostf1sh.pixelplayeross.data.update.ReleaseChangelogEntry
 import com.lostf1sh.pixelplayeross.presentation.components.subcomps.SineWaveLine
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.ChangelogViewModel
 import com.lostf1sh.pixelplayeross.ui.theme.ExpTitleTypography
 import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -87,11 +99,13 @@ private fun changelogVersions(): List<ChangelogVersion> = listOf(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChangelogBottomSheet(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    changelogViewModel: ChangelogViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val changelogUrl = "https://github.com/PixelPlayerHQ/PixelPlayer/releases"
-    val changelog = changelogVersions()
+    val changelogUrl = "https://github.com/${BuildConfig.SOURCE_REPO}/releases"
+    val uiState by changelogViewModel.uiState.collectAsStateWithLifecycle()
+    val fallbackChangelog = changelogVersions()
 
     val fabCornerRadius = 16.dp
 
@@ -102,12 +116,33 @@ fun ChangelogBottomSheet(
                 .padding(horizontal = 24.dp, vertical = 0.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = stringResource(R.string.presentation_batch_g_changelog_title),
-                fontFamily = RoundedSans,
-                style = ExpTitleTypography.displaySmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.presentation_batch_g_changelog_title),
+                    fontFamily = RoundedSans,
+                    style = ExpTitleTypography.displaySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+                if (uiState.isLoading) {
+                    LoadingIndicator(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(28.dp)
+                    )
+                } else {
+                    IconButton(
+                        onClick = changelogViewModel::refresh,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.youtube_refresh),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -134,8 +169,17 @@ fun ChangelogBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(24.dp),
                 contentPadding = PaddingValues(bottom = 120.dp)
             ) {
-                items(changelog, key = { it.version }) { version ->
-                    ChangelogVersionItem(version = version)
+                if (uiState.entries.isNotEmpty()) {
+                    items(uiState.entries, key = { "${it.version}_${it.date}" }) { entry ->
+                        RemoteChangelogVersionItem(
+                            entry = entry,
+                            onVersionClick = { entry.htmlUrl?.let { url -> openUrl(context, url) } }
+                        )
+                    }
+                } else {
+                    items(fallbackChangelog, key = { it.version }) { version ->
+                        ChangelogVersionItem(version = version)
+                    }
                 }
             }
         }
@@ -210,8 +254,79 @@ fun ChangelogVersionItem(version: ChangelogVersion) {
 }
 
 @Composable
+private fun RemoteChangelogVersionItem(
+    entry: ReleaseChangelogEntry,
+    onVersionClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .then(
+                        if (entry.htmlUrl != null) {
+                            Modifier.clickable(onClick = onVersionClick)
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                VersionBadge(versionNumber = entry.version)
+            }
+            if (entry.isPrerelease) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = CircleShape
+                ) {
+                    Text(
+                        text = stringResource(R.string.changelog_prerelease_badge),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = entry.date,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (entry.sections.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                entry.sections.forEach { section ->
+                    ChangelogCategoryContent(
+                        title = section.title,
+                        items = section.items
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun ChangelogCategory(section: ChangelogSection) {
     val items = stringArrayResource(section.itemsRes).toList()
+    ChangelogCategoryContent(
+        title = stringResource(section.titleRes),
+        items = items
+    )
+}
+
+@Composable
+private fun ChangelogCategoryContent(
+    title: String,
+    items: List<String>,
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -225,7 +340,7 @@ fun ChangelogCategory(section: ChangelogSection) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = stringResource(section.titleRes),
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -243,7 +358,7 @@ fun ChangelogCategory(section: ChangelogSection) {
                     )
                     val linkColor = MaterialTheme.colorScheme.primary
                     val annotatedText = buildAnnotatedString {
-                        val mentionRegex = Regex("@(\\w+)")
+                        val mentionRegex = Regex("@([\\w-]+)")
                         var lastIndex = 0
                         mentionRegex.findAll(item).forEach { match ->
                             append(item.substring(lastIndex, match.range.first))

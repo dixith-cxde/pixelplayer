@@ -12,6 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -86,15 +89,19 @@ class YouTubeAutoplay @Inject constructor(
     /** YouTube match for a local song, so a seed isn't searched twice. */
     private val localMatches = HashMap<String, String?>()
 
+    private val _queuedIdsFlow = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Reactive view of songs queued by the current radio, for queue UI separation. */
+    val queuedIdsFlow: StateFlow<Set<String>> = _queuedIdsFlow.asStateFlow()
+
     /** Songs the current radio has queued, for telling them from songs the user queued. */
-    @Volatile
-    var queuedIds: Set<String> = emptySet()
-        private set
+    val queuedIds: Set<String>
+        get() = _queuedIdsFlow.value
 
     /** The user started playing something else, so the queue that follows is not this radio's. */
     fun endRadio() {
         ended = true
-        queuedIds = emptySet()
+        _queuedIdsFlow.value = emptySet()
     }
 
     /**
@@ -215,7 +222,7 @@ class YouTubeAutoplay @Inject constructor(
             recentlyQueued -= song.id
             recentlyQueued += song.id
         }
-        queuedIds = radio.queued.toSet()
+        _queuedIdsFlow.value = radio.queued.toSet()
         while (recentlyQueued.size > RECENT_LIMIT) recentlyQueued.remove(recentlyQueued.first())
         save(radio)
         return songs

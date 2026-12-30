@@ -217,7 +217,7 @@
     <string name="about_project_title">Project</string>
     <string name="about_project_subtitle">Source, releases, and community entry points.</string>
     <string name="about_link_source_title">Source code</string>
-    <string name="about_link_source_subtitle" translatable="false">github.com/PixelPlayerHQ/PixelPlayer</string>
+    <string name="about_link_source_subtitle" translatable="false">github.com/dixith-cxde/pixelplayer</string>
     <string name="about_link_releases_subtitle" translatable="false">GitHub Releases</string>
     <string name="about_licenses_title">Licenses &amp; attribution</string>
     <string name="about_licenses_subtitle">Open-source libraries, fonts and bundled data</string>

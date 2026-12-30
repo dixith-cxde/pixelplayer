@@ -85,7 +85,7 @@ android {
         versionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
         // GitHub repository ("owner/name") this build comes from: About links and update checks use it.
         val sourceRepo = (project.findProperty("SOURCE_REPO") as? String)?.takeIf { it.isNotBlank() }
-            ?: "PixelPlayerHQ/PixelPlayer"
+            ?: "dixith-cxde/pixelplayer"
         buildConfigField("String", "SOURCE_REPO", "\"$sourceRepo\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

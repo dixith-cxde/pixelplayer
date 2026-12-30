@@ -1,6 +1,7 @@
 package com.lostf1sh.pixelplayeross.data.update
 
 import com.google.common.truth.Truth.assertThat
+import com.lostf1sh.pixelplayeross.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
@@ -15,7 +16,7 @@ class GitHubReleaseTest {
             assets.put(
                 JSONObject()
                     .put("name", name)
-                    .put("browser_download_url", "https://github.com/PixelPlayerHQ/PixelPlayer/releases/download/v$version/$name")
+                    .put("browser_download_url", "https://github.com/${BuildConfig.SOURCE_REPO}/releases/download/v$version/$name")
             )
         }
         return JSONObject()
@@ -54,5 +55,48 @@ class GitHubReleaseTest {
         val apk = AppReleaseSource.parseLatestAlpha(releases, abis)!!
         assertThat(apk.versionName).isEqualTo("0.8.0-alpha.10")
         assertThat(apk.isNewerThan("0.8.0", 113)).isFalse()
+    }
+
+    @Test
+    fun `changelog parser skips drafts and extracts markdown sections`() {
+        val releases = JSONArray()
+            .put(
+                JSONObject()
+                    .put("tag_name", "v0.21.1")
+                    .put("published_at", "2026-12-28T10:00:00Z")
+                    .put("prerelease", true)
+                    .put("draft", false)
+                    .put("html_url", "https://github.com/${BuildConfig.SOURCE_REPO}/releases/tag/v0.21.1")
+                    .put(
+                        "body",
+                        """
+                        <!-- auto note -->
+                        ## What's new
+                        - Added hero pages
+                        * Smoother transitions
+                        ---
+                        ### Fixes
+                        - **Queue**: Fixed autoplay toggle
+                        """.trimIndent()
+                    )
+            )
+            .put(
+                JSONObject()
+                    .put("tag_name", "v0.22.0")
+                    .put("draft", true)
+                    .put("body", "- Should be skipped")
+            )
+
+        val entries = AppReleaseSource.parseChangelog(releases)
+        assertThat(entries).hasSize(1)
+        val first = entries.first()
+        assertThat(first.version).isEqualTo("0.21.1")
+        assertThat(first.date).isEqualTo("2026-12-28")
+        assertThat(first.isPrerelease).isTrue()
+        assertThat(first.sections).hasSize(2)
+        assertThat(first.sections[0].title).isEqualTo("What's new")
+        assertThat(first.sections[0].items).containsExactly("Added hero pages", "Smoother transitions").inOrder()
+        assertThat(first.sections[1].title).isEqualTo("Fixes")
+        assertThat(first.sections[1].items).containsExactly("Queue: Fixed autoplay toggle")
     }
 }

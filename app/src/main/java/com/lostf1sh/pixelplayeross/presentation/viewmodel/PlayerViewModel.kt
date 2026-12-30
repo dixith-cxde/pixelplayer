@@ -370,8 +370,61 @@ class PlayerViewModel @Inject constructor(
     val youTubeAutoplayEnabled: StateFlow<Boolean> = userPreferencesRepository.youTubeAutoplayFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    /** Song ids added by the current YouTube Music radio/autoplay session. */
+    val autoQueuedSongIds: StateFlow<Set<String>> = youTubeAutoplay.queuedIdsFlow
+
+    private val _isRefreshingAutoplay = MutableStateFlow(false)
+    val isRefreshingAutoplay: StateFlow<Boolean> = _isRefreshingAutoplay.asStateFlow()
+
     fun setYouTubeAutoplay(enabled: Boolean) {
-        viewModelScope.launch { userPreferencesRepository.setYouTubeAutoplay(enabled) }
+        viewModelScope.launch {
+            if (!enabled) {
+                val upcoming = upcomingRadioSongs { true }
+                userPreferencesRepository.setYouTubeAutoplay(false)
+                youTubeAutoplay.endRadio()
+                if (upcoming.isNotEmpty()) {
+                    removeUpcoming(upcoming)
+                }
+            } else {
+                userPreferencesRepository.setYouTubeAutoplay(true)
+            }
+        }
+    }
+
+    /** Replaces upcoming autoplay songs with a fresh batch (or fetches one if none are queued). */
+    fun refreshYouTubeAutoplay() {
+        if (!youTubeAutoplayEnabled.value || _isRefreshingAutoplay.value) return
+        val previous = radioStyleJob
+        radioStyleJob = viewModelScope.launch {
+            _isRefreshingAutoplay.value = true
+            try {
+                previous?.join()
+                val controller = mediaController ?: return@launch
+                val current = controller.currentMediaItem ?: return@launch
+                val playing = current.mediaId
+                val request = directPlaybackToken
+                val upcoming = upcomingRadioSongs { true }
+                val kept = (0 until controller.mediaItemCount)
+                    .map { controller.getMediaItemAt(it).mediaId }
+                    .filterIndexed { index, id -> index <= controller.currentMediaItemIndex || id !in upcoming }
+                val songs = if (upcoming.isNotEmpty()) {
+                    youTubeAutoplay.replaceUpcoming(kept, upcoming)
+                } else {
+                    youTubeAutoplay.related(
+                        songId = playing,
+                        title = current.mediaMetadata.title?.toString(),
+                        artist = current.mediaMetadata.artist?.toString(),
+                        queue = kept,
+                    )
+                }
+                if (songs.isEmpty() || request != directPlaybackToken) return@launch
+                if ((0 until controller.mediaItemCount).none { controller.getMediaItemAt(it).mediaId == playing }) return@launch
+                if (upcoming.isNotEmpty()) removeUpcoming(upcoming)
+                controller.addMediaItems(songs.map { buildPlaybackMediaItem(it) })
+            } finally {
+                _isRefreshingAutoplay.value = false
+            }
+        }
     }
 
     val youTubeRadioStyle: StateFlow<RadioStyle> = userPreferencesRepository.youTubeRadioStyleFlow

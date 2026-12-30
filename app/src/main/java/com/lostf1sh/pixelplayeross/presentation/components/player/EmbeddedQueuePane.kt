@@ -442,11 +442,34 @@ fun EmbeddedQueuePane(
             )
             val autoplayEnabled by playerViewModel.youTubeAutoplayEnabled.collectAsStateWithLifecycle()
             val radioStyle by playerViewModel.youTubeRadioStyle.collectAsStateWithLifecycle()
+            val autoQueuedSongIds by playerViewModel.autoQueuedSongIds.collectAsStateWithLifecycle()
+            val isRefreshingAutoplay by playerViewModel.isRefreshingAutoplay.collectAsStateWithLifecycle()
+            val firstAutoplayDisplayIndex = remember(
+                activeSongSource,
+                displaySongCount,
+                currentSongDisplayIndex,
+                autoQueuedSongIds,
+                reorderPreviewOrder,
+                queueIndexOffset,
+            ) {
+                if (autoQueuedSongIds.isEmpty()) {
+                    -1
+                } else {
+                    (0 until displaySongCount).firstOrNull { idx ->
+                        idx > currentSongDisplayIndex &&
+                            activeQueueIndexAt(idx).let { qIdx ->
+                                qIdx in activeSongSource.indices && activeSongSource[qIdx].id in autoQueuedSongIds
+                            }
+                    } ?: -1
+                }
+            }
             com.lostf1sh.pixelplayeross.presentation.components.QueueAutoplayRow(
                 enabled = autoplayEnabled,
                 onEnabledChange = playerViewModel::setYouTubeAutoplay,
                 style = radioStyle,
                 onStyleChange = playerViewModel::setYouTubeRadioStyle,
+                isRefreshing = isRefreshingAutoplay,
+                onRefresh = playerViewModel::refreshYouTubeAutoplay,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
             )
 
@@ -522,29 +545,37 @@ fun EmbeddedQueuePane(
                                     label = "scaleAnimation"
                                 )
 
-                                QueuePlaylistSongItem(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .graphicsLayer {
-                                            scaleX = scale
-                                             scaleY = scale
-                                        },
-                                    onClick = { onPlaySong(song, queueIndex) },
-                                    onLongClick = { onSongInfoClick(song) },
-                                    song = song,
-                                    isCurrentSong = index == currentSongDisplayIndex,
-                                    isPlaying = isPlaying,
-                                    isDragging = isDragging,
-                                    onRemoveClick = { onRemoveSong(song.id) },
-                                    isReorderModeEnabled = false,
-                                    isDragHandleVisible = canReorder,
-                                    isRemoveButtonVisible = false,
-                                    enableSwipeToDismiss = canReorder,
-                                    swipeStateIdentity = itemStableKey,
-                                    onDismissSong = { onRemoveSong(song.id) },
-                                    isFromPlaylist = false,
-                                    onMoreOptionsClick = { onSongInfoClick(song) },
-                                    dragHandle = {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (index == firstAutoplayDisplayIndex && !isDragging) {
+                                        com.lostf1sh.pixelplayeross.presentation.components.QueueAutoplaySectionDivider(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                    QueuePlaylistSongItem(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer {
+                                                scaleX = scale
+                                                 scaleY = scale
+                                            },
+                                        onClick = { onPlaySong(song, queueIndex) },
+                                        onLongClick = { onSongInfoClick(song) },
+                                        song = song,
+                                        isCurrentSong = index == currentSongDisplayIndex,
+                                        isPlaying = isPlaying,
+                                        isDragging = isDragging,
+                                        onRemoveClick = { onRemoveSong(song.id) },
+                                        isReorderModeEnabled = false,
+                                        isDragHandleVisible = canReorder,
+                                        isRemoveButtonVisible = false,
+                                        enableSwipeToDismiss = canReorder,
+                                        swipeStateIdentity = itemStableKey,
+                                        onDismissSong = { onRemoveSong(song.id) },
+                                        isFromPlaylist = false,
+                                        onMoreOptionsClick = { onSongInfoClick(song) },
+                                        dragHandle = {
                                         IconButton(
                                             onClick = {},
                                             modifier = Modifier
@@ -576,6 +607,7 @@ fun EmbeddedQueuePane(
                                         }
                                     }
                                 )
+                                }
                             }
                         }
                     }

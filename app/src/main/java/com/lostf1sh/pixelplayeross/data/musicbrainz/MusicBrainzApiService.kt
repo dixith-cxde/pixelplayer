@@ -38,7 +38,7 @@ class MusicBrainzApiService @Inject constructor(
                     .header(
                         "User-Agent",
                         "PixelPlayer/${BuildConfig.VERSION_NAME} " +
-                            "(https://github.com/PixelPlayerHQ/PixelPlayer)"
+                            "(https://github.com/${BuildConfig.SOURCE_REPO})"
                     )
                     .header("Accept", "application/json")
                     .build()

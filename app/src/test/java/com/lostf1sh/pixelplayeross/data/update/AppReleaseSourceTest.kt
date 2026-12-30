@@ -1,6 +1,7 @@
 package com.lostf1sh.pixelplayeross.data.update
 
 import com.google.common.truth.Truth.assertThat
+import com.lostf1sh.pixelplayeross.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
@@ -106,9 +107,9 @@ class AppReleaseSourceTest {
         val name = tag.removePrefix("v")
         val assets = abis.joinToString(prefix = "[", postfix = "]") { abi ->
             """{"name":"PixelPlayerOSS-$name-$abi.apk","size":37082259,
-               "browser_download_url":"https://github.com/PixelPlayerHQ/PixelPlayerOSS/releases/download/$tag/PixelPlayerOSS-$name-$abi.apk"}"""
+               "browser_download_url":"https://github.com/${BuildConfig.SOURCE_REPO}OSS/releases/download/$tag/PixelPlayerOSS-$name-$abi.apk"}"""
         }
         return """{"tag_name":"$tag","prerelease":$prerelease,"draft":$draft,
-                   "html_url":"https://github.com/PixelPlayerHQ/PixelPlayerOSS/releases/tag/$tag","assets":$assets}"""
+                   "html_url":"https://github.com/${BuildConfig.SOURCE_REPO}OSS/releases/tag/$tag","assets":$assets}"""
     }
 }

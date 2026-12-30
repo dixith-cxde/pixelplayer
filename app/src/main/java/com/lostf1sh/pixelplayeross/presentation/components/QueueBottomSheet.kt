@@ -739,11 +739,34 @@ fun QueueBottomSheet(
 
                 val autoplayEnabled by viewModel.youTubeAutoplayEnabled.collectAsStateWithLifecycle()
                 val radioStyle by viewModel.youTubeRadioStyle.collectAsStateWithLifecycle()
+                val autoQueuedSongIds by viewModel.autoQueuedSongIds.collectAsStateWithLifecycle()
+                val isRefreshingAutoplay by viewModel.isRefreshingAutoplay.collectAsStateWithLifecycle()
+                val firstAutoplayDisplayIndex = remember(
+                    activeSongSource,
+                    displaySongCount,
+                    currentSongDisplayIndex,
+                    autoQueuedSongIds,
+                    reorderPreviewOrder,
+                    queueIndexOffset,
+                ) {
+                    if (autoQueuedSongIds.isEmpty()) {
+                        -1
+                    } else {
+                        (0 until displaySongCount).firstOrNull { idx ->
+                            idx > currentSongDisplayIndex &&
+                                activeQueueIndexAt(idx).let { qIdx ->
+                                    qIdx in activeSongSource.indices && activeSongSource[qIdx].id in autoQueuedSongIds
+                                }
+                        } ?: -1
+                    }
+                }
                 QueueHeaderSection(
                     autoplayEnabled = autoplayEnabled,
                     onAutoplayChange = viewModel::setYouTubeAutoplay,
                     radioStyle = radioStyle,
                     onRadioStyleChange = viewModel::setYouTubeRadioStyle,
+                    isRefreshingAutoplay = isRefreshingAutoplay,
+                    onRefreshAutoplay = viewModel::refreshYouTubeAutoplay,
                     isPlaying = isPlaying,
                     queueSourceName = currentQueueSourceName,
                     queueCount = displaySongCount,
@@ -851,61 +874,70 @@ fun QueueBottomSheet(
                                         label = "scaleAnimation"
                                     )
 
-                                    QueuePlaylistSongItem(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 0.dp)
-                                            .graphicsLayer {
-                                                scaleX = scale
-                                                scaleY = scale
-                                            },
-                                        onClick = { onPlaySong(song, queueIndex) },
-                                        song = song,
-                                        isCurrentSong = index == currentSongDisplayIndex,
-                                        isPlaying = isPlaying && isVisible,
-                                        isDragging = isDragging,
-                                        onRemoveClick = { onRemoveSong(song.id) },
-                                        isReorderModeEnabled = false,
-                                        isDragHandleVisible = canReorder,
-                                        isRemoveButtonVisible = false,
-                                        enableSwipeToDismiss = canReorder,
-                                        swipeStateIdentity = itemStableKey,
-                                        onDismissSong = { onRemoveSong(song.id) },
-                                        isFromPlaylist = true,
-                                        onMoreOptionsClick = { onSongInfoClick(song) },
-                                        dragHandle = {
-                                            IconButton(
-                                                onClick = {},
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        if (index == firstAutoplayDisplayIndex && !isDragging) {
+                                            QueueAutoplaySectionDivider(
                                                 modifier = Modifier
-                                                    .draggableHandle(
-                                                        onDragStarted = {
-                                                            draggingSheetFromList = false
-                                                            reorderHandleInUse = true
-                                                            performAppCompatHapticFeedback(
-                                                                view,
-                                                                appHapticsConfig,
-                                                                HapticFeedbackConstantsCompat.GESTURE_START
-                                                            )
-                                                        },
-                                                        onDragStopped = {
-                                                            reorderHandleInUse = false
-                                                            performAppCompatHapticFeedback(
-                                                                view,
-                                                                appHapticsConfig,
-                                                                HapticFeedbackConstantsCompat.GESTURE_END
-                                                            )
-                                                        }
-                                                    )
-                                                    .size(40.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.DragIndicator,
-                                                    contentDescription = stringResource(R.string.presentation_batch_b_reorder_song),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                            )
                                         }
-                                    )
+                                        QueuePlaylistSongItem(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 0.dp)
+                                                .graphicsLayer {
+                                                    scaleX = scale
+                                                    scaleY = scale
+                                                },
+                                            onClick = { onPlaySong(song, queueIndex) },
+                                            song = song,
+                                            isCurrentSong = index == currentSongDisplayIndex,
+                                            isPlaying = isPlaying && isVisible,
+                                            isDragging = isDragging,
+                                            onRemoveClick = { onRemoveSong(song.id) },
+                                            isReorderModeEnabled = false,
+                                            isDragHandleVisible = canReorder,
+                                            isRemoveButtonVisible = false,
+                                            enableSwipeToDismiss = canReorder,
+                                            swipeStateIdentity = itemStableKey,
+                                            onDismissSong = { onRemoveSong(song.id) },
+                                            isFromPlaylist = true,
+                                            onMoreOptionsClick = { onSongInfoClick(song) },
+                                            dragHandle = {
+                                                IconButton(
+                                                    onClick = {},
+                                                    modifier = Modifier
+                                                        .draggableHandle(
+                                                            onDragStarted = {
+                                                                draggingSheetFromList = false
+                                                                reorderHandleInUse = true
+                                                                performAppCompatHapticFeedback(
+                                                                    view,
+                                                                    appHapticsConfig,
+                                                                    HapticFeedbackConstantsCompat.GESTURE_START
+                                                                )
+                                                            },
+                                                            onDragStopped = {
+                                                                reorderHandleInUse = false
+                                                                performAppCompatHapticFeedback(
+                                                                    view,
+                                                                    appHapticsConfig,
+                                                                    HapticFeedbackConstantsCompat.GESTURE_END
+                                                                )
+                                                            }
+                                                        )
+                                                        .size(40.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DragIndicator,
+                                                        contentDescription = stringResource(R.string.presentation_batch_b_reorder_song),
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1270,6 +1302,8 @@ private fun QueueHeaderSection(
     onAutoplayChange: (Boolean) -> Unit,
     radioStyle: RadioStyle,
     onRadioStyleChange: (RadioStyle) -> Unit,
+    isRefreshingAutoplay: Boolean = false,
+    onRefreshAutoplay: (() -> Unit)? = null,
     isPlaying: Boolean,
     queueSourceName: String,
     queueCount: Int,
@@ -1315,6 +1349,8 @@ private fun QueueHeaderSection(
                 onEnabledChange = onAutoplayChange,
                 style = radioStyle,
                 onStyleChange = onRadioStyleChange,
+                isRefreshing = isRefreshingAutoplay,
+                onRefresh = onRefreshAutoplay,
             )
         }
     }
@@ -1328,6 +1364,8 @@ internal fun QueueAutoplayRow(
     style: RadioStyle,
     onStyleChange: (RadioStyle) -> Unit,
     modifier: Modifier = Modifier,
+    isRefreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
@@ -1367,18 +1405,71 @@ internal fun QueueAutoplayRow(
             }
         }
         if (enabled) {
-            ConnectedToggleButtonRow(
-                labels = listOf(
-                    stringResource(R.string.radio_style_familiar),
-                    stringResource(R.string.radio_style_balanced),
-                    stringResource(R.string.radio_style_discover),
-                ).toImmutableList(),
-                selectedIndex = style.ordinal,
-                onSelect = { onStyleChange(RadioStyle.entries[it]) },
-                showCheck = false,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ConnectedToggleButtonRow(
+                    labels = listOf(
+                        stringResource(R.string.radio_style_familiar),
+                        stringResource(R.string.radio_style_balanced),
+                        stringResource(R.string.radio_style_discover),
+                    ).toImmutableList(),
+                    selectedIndex = style.ordinal,
+                    onSelect = { onStyleChange(RadioStyle.entries[it]) },
+                    showCheck = false,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onRefresh != null) {
+                    FilledTonalIconButton(
+                        onClick = onRefresh,
+                        enabled = !isRefreshing,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        if (isRefreshing) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Rounded.Refresh,
+                                contentDescription = stringResource(R.string.queue_autoplay_refresh_cd),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+internal fun QueueAutoplaySectionDivider(
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = androidx.compose.material.icons.Icons.Rounded.AllInclusive,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = stringResource(R.string.queue_autoplay_section_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
     }
 }
 

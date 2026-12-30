@@ -74,8 +74,8 @@ fun BetaInfoBottomSheet(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val isStable = BuildConfig.BUILD_TYPE == "release" &&
         UpdateChannel.ofVersionName(BuildConfig.VERSION_NAME) == UpdateChannel.STABLE
-    val issuesUrl = "https://github.com/PixelPlayerHQ/PixelPlayer/issues"
-    val reportUrl = "https://github.com/PixelPlayerHQ/PixelPlayer/issues/new/choose"
+    val issuesUrl = "https://github.com/${BuildConfig.SOURCE_REPO}/issues"
+    val reportUrl = "https://github.com/${BuildConfig.SOURCE_REPO}/issues/new/choose"
 
     val fabCornerRadius = 18.dp
 
