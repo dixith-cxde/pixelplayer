@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
@@ -1434,7 +1435,7 @@ internal fun QueueAutoplayRow(
                             )
                         } else {
                             Icon(
-                                imageVector = androidx.compose.material.icons.Icons.Rounded.Refresh,
+                                imageVector = Icons.Rounded.Refresh,
                                 contentDescription = stringResource(R.string.queue_autoplay_refresh_cd),
                                 modifier = Modifier.size(20.dp),
                             )
